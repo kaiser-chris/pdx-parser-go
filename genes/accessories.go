@@ -131,7 +131,13 @@ func tags(r *database.Reader, key string) []string {
 // portrait not to have, which Europa Universalis 5 writes as not(tag): a
 // hairstyle is drawn under not(hair_covered) where no hat covers it.
 func (e AccessoryEntity) Has(tags []string) bool {
-	for _, required := range e.RequiredTags {
+	return hasTags(tags, e.RequiredTags)
+}
+
+// hasTags reports whether a portrait with the tags given has every tag of
+// required, and none written as not(tag).
+func hasTags(tags, required []string) bool {
+	for _, required := range required {
 		tag, absent := strings.CutPrefix(required, "not(")
 		if absent && strings.HasSuffix(tag, ")") {
 			tag = strings.TrimSpace(strings.TrimSuffix(tag, ")"))

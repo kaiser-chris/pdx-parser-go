@@ -374,3 +374,41 @@ func TestLoadInstalledEthnicities(t *testing.T) {
 		}
 	}
 }
+
+// Every portrait modifier of the installed game is read with where it and
+// its weight are written: each reads back from its file as itself, so that a
+// tool can show the game's own script for it.
+func TestInstalledModifiersReadBack(t *testing.T) {
+	set := folders.Open(installedSources(t))
+	table, _ := LoadModifiers(set)
+
+	modifiers, weighted := 0, 0
+
+	for key, group := range table.All() {
+		for _, modifier := range group.Modifiers {
+			modifiers++
+
+			text, err := modifier.Source.Text()
+			if err != nil || !strings.HasPrefix(text, modifier.Name) || !strings.HasSuffix(text, "}") {
+				t.Errorf("%s %s reads back as %.40q, %v", key, modifier.Name, text, err)
+			}
+
+			weight, ok := modifier.Weight.Get()
+			if !ok {
+				continue
+			}
+
+			weighted++
+
+			if text, err := weight.Source.Text(); err != nil || !strings.HasPrefix(text, "weight") {
+				t.Errorf("%s %s's weight reads back as %.40q, %v", key, modifier.Name, text, err)
+			}
+		}
+	}
+
+	if modifiers < 100 || weighted < modifiers/2 {
+		t.Errorf("%d modifiers, %d of them weighted", modifiers, weighted)
+	}
+
+	t.Logf("%d groups, %d modifiers, %d of them weighted", table.Len(), modifiers, weighted)
+}

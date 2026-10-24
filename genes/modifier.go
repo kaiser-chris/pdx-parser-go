@@ -78,24 +78,63 @@ func (g *ModifierGroup) Modifier(name string) (*PortraitModifier, bool) {
 type PortraitModifier struct {
 	Name string
 
+	// Source is where the modifier is written, the whole of it, for a tool
+	// that shows it as it is written.
+	Source database.Span
+
 	// OutfitTags are the outfits the modifier belongs to, such as
-	// no_clothes, when the file says.
-	OutfitTags []string
+	// no_clothes, when the file says. RequireOutfitTags says the game only
+	// considers it when something asks for one of them, and
+	// IgnoreOutfitTags that it is considered whatever is asked for, such as
+	// prison bars, when the file says.
+	OutfitTags        []string
+	RequireOutfitTags database.Opt[bool]
+	IgnoreOutfitTags  database.Opt[bool]
 
 	// Genes are what the modifier does to the genes of the portrait, in the
 	// order written.
 	Genes []GeneModifier
+
+	// Weight is how the game weighs the modifier for a character, when the
+	// file gives one; see Weight.
+	Weight database.Opt[Weight]
+}
+
+// Weight is the script the game weighs a portrait modifier by for a
+// character. It is a script of triggers of the character, which the package
+// does not evaluate; it keeps where the script is written, the base it
+// starts from when it gives one, and how many modifier blocks change that,
+// which are enough to tell a modifier the game always considers, at a base
+// above nothing and changed by nothing, from one that depends on the
+// character:
+//
+//	weight = {
+//		base = 0
+//		modifier = { add = 100 is_female = no }
+//	}
+type Weight struct {
+	Source     database.Span
+	Base       database.Opt[float64]
+	Conditions int
+}
+
+// Unconditional reports whether the weight is the same for every character:
+// it has no modifier blocks.
+func (w Weight) Unconditional() bool {
+	return w.Conditions == 0
 }
 
 // GeneModifier changes one gene of a portrait.
 type GeneModifier struct {
-	// Kind is the kind of gene changed: accessory or morph.
+	// Kind is the kind of gene changed: accessory, morph or color.
 	Kind string
 
-	// Mode is how the value is taken: add puts the template at the value in
-	// place of the DNA's, modify adds the value to the strength the DNA
-	// gives, and replace puts the template in place of the DNA's and keeps
-	// its strength.
+	// Mode is how the change is made: add adds the gene beside the DNA's,
+	// replace puts the template and the strength in place of the DNA's,
+	// modify adds the value to the strength the DNA gives, when the template
+	// is the DNA's or none is named, and Europa Universalis 5's
+	// modify_multiply multiplies the strength by it. A colour gene takes
+	// replace and modify, with X and Y.
 	Mode string
 
 	// Gene and Template are the gene and its template.
@@ -109,6 +148,10 @@ type GeneModifier struct {
 	// strengths it picks one from, by chance.
 	Value database.Opt[float64]
 	Range database.Opt[Range]
+
+	// X and Y are where a colour gene modifier puts the colour in its
+	// palette, or how far it moves it, from 0 to 1.
+	X, Y database.Opt[float64]
 
 	// Accessory is the accessory of gfx/portraits/accessories an accessory
 	// gene modifier draws, when it names one rather than leaving the
@@ -138,6 +181,12 @@ const (
 	keyFallback          = "fallback"
 	keyGruesome          = "gruesome"
 	keyOutfitTags        = "outfit_tags"
+	keyRequireOutfitTags = "require_outfit_tags"
+	keyIgnoreOutfitTags  = "ignore_outfit_tags"
+	keyBase              = "base"
+	keyModifier          = "modifier"
+	keyX                 = "x"
+	keyY                 = "y"
 	keyDNAModifiers      = "dna_modifiers"
 	keyGene              = "gene"
 	keyMorph             = "morph"
@@ -197,24 +246,46 @@ func decodeModifierGroup(r *database.Reader) *ModifierGroup {
 		}
 
 		child := r.Child(index, field.Value, "modifier "+field.Key)
-		group.Modifiers = append(group.Modifiers, decodePortraitModifier(child, field.Key))
+		group.Modifiers = append(group.Modifiers, decodePortraitModifier(child, field.Key, r.Span(index)))
 	}
 
 	return group
 }
 
-// decodePortraitModifier reads one modifier.
-func decodePortraitModifier(r *database.Reader, name string) PortraitModifier {
-	modifier := PortraitModifier{Name: name, OutfitTags: tags(r, keyOutfitTags)}
+// decodePortraitModifier reads one modifier, written where source says.
+func decodePortraitModifier(r *database.Reader, name string, source database.Span) PortraitModifier {
+	modifier := PortraitModifier{
+		Name:              name,
+		Source:            source,
+		OutfitTags:        tags(r, keyOutfitTags),
+		RequireOutfitTags: r.Flag(keyRequireOutfitTags),
+		IgnoreOutfitTags:  r.Flag(keyIgnoreOutfitTags),
+	}
 
-	// The weight is a script of triggers of the character the game draws.
-	r.Known(keyWeight)
+	// The weight is a script of triggers of the character the game draws,
+	// which is kept as it is written, with its base and how many modifier
+	// blocks change it.
+	if at, ok := r.Last(keyWeight); ok {
+		r.Known(keyWeight)
+
+		weight := Weight{Source: r.Span(at)}
+
+		if value := r.Fields()[at].Value; value.IsBlock() {
+			block := r.Child(at, value, keyWeight)
+			weight.Base = block.Number(keyBase)
+			weight.Conditions = len(block.Indices(keyModifier))
+		} else {
+			r.Warn(at, value, "%s should be a block, found %s; ignored", keyWeight, value.Describe())
+		}
+
+		modifier.Weight = database.Some(weight)
+	}
 
 	for _, block := range r.Blocks(keyDNAModifiers) {
 		child := r.Child(block.Index, block.Value, keyDNAModifiers)
 
 		for index, field := range child.Fields() {
-			if field.Key != keyAccessory && field.Key != keyMorph {
+			if field.Key != keyAccessory && field.Key != keyMorph && field.Key != keyColor {
 				continue
 			}
 
@@ -249,8 +320,11 @@ func decodeGeneModifier(r *database.Reader, kind string) GeneModifier {
 		Value:    r.Number(keyValue),
 	}
 
-	if kind == keyAccessory {
+	switch kind {
+	case keyAccessory:
 		modifier.Accessory = r.Text(keyAccessory)
+	case keyColor:
+		modifier.X, modifier.Y = r.Number(keyX), r.Number(keyY)
 	}
 
 	if modifier.Gene == "" {

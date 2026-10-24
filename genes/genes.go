@@ -324,6 +324,24 @@ func (g *Genes) SetAttributes(morph *Morph, strength, at float64, attributes map
 	}
 }
 
+// SetAttributesTagged is SetAttributes for a portrait with tags, the tags its
+// accessories and their templates set, such as shrink_legs under trousers or
+// no_clothes: a setting that requires tags is only made when the portrait has
+// every one of them and none it requires the portrait not to have, as
+// AccessoryEntity.Has takes them, so that the game shrinks the legs of a body
+// only under trousers. SetAttributes makes every setting, for a portrait
+// whose tags are not known.
+func (g *Genes) SetAttributesTagged(morph *Morph, strength, at float64, tags []string, attributes map[string]float64) {
+	for index := range morph.Settings {
+		setting := &morph.Settings[index]
+		if setting.Attribute == "" || !hasTags(tags, setting.RequiredTags) {
+			continue
+		}
+
+		attributes[setting.Attribute] += g.AtAge(setting.At(strength), setting.Age, at)
+	}
+}
+
 // HSVShift returns how far a morph shifts the hue, saturation and value of a
 // colour of the portrait, hair, skin or eye as the files name them, at a
 // strength of the gene from 0 to 1, at a point of a life from 0 to 1: each of

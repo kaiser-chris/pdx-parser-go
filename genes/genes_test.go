@@ -999,6 +999,100 @@ beards = {
 	}
 }
 
+// A modifier keeps where it and its weight are written, so that a tool can
+// show them as written; the weight's base and how many modifier blocks change
+// it; Europa Universalis 5's outfit tag switches; and colour changes, which
+// move a colour in its palette.
+func TestReadModifierWeightsAndColours(t *testing.T) {
+	input := `clothes = {
+	usage = game
+	plain = {
+		dna_modifiers = {
+			color = { mode = modify gene = hair_color x = 0.1 y = -0.2 }
+		}
+		weight = {
+			base = 1
+		}
+	}
+	bars = {
+		ignore_outfit_tags = yes
+		require_outfit_tags = no
+		dna_modifiers = { accessory = { mode = add gene = props template = bars value = 1 } }
+		weight = { base = 0 modifier = { add = 10 is_imprisoned = yes } modifier = { factor = 0 is_female = yes } }
+	}
+	named = { dna_modifiers = { morph = { mode = modify_multiply gene = gene_height value = 1.1 } } }
+}
+`
+	collector := &report.Collector{}
+	table := ReadModifiers(script.Parse(input), testFile, collector)
+
+	for _, diagnostic := range collector.Diagnostics {
+		t.Errorf("unexpected: %s", diagnostic)
+	}
+
+	clothes, _ := table.Get("clothes")
+	plain, _ := clothes.Modifier("plain")
+
+	if colour := plain.Genes[0]; colour.Kind != "color" || colour.Mode != "modify" || colour.Gene != "hair_color" || colour.X.Or(0) != 0.1 || colour.Y.Or(0) != -0.2 {
+		t.Errorf("the colour change = %+v", colour)
+	}
+
+	weight, ok := plain.Weight.Get()
+	if !ok || weight.Base.Or(-1) != 1 || !weight.Unconditional() {
+		t.Errorf("plain's weight = %+v, want a base of 1 changed by nothing", weight)
+	}
+
+	if text := input[weight.Source.Start:weight.Source.End]; text != "weight = {\n\t\t\tbase = 1\n\t\t}" || weight.Source.Line != 7 || weight.Source.Origin.Path != testFile.Path {
+		t.Errorf("plain's weight is written at line %d of %s as %q", weight.Source.Line, weight.Source.Origin.Path, text)
+	}
+
+	if text := input[plain.Source.Start:plain.Source.End]; !strings.HasPrefix(text, "plain = {") || !strings.HasSuffix(text, "}\n\t}") {
+		t.Errorf("plain is written as %q", text)
+	}
+
+	bars, _ := clothes.Modifier("bars")
+	if !bars.IgnoreOutfitTags.Or(false) || bars.RequireOutfitTags.Or(true) {
+		t.Errorf("bars' outfit switches = %+v, %+v", bars.IgnoreOutfitTags, bars.RequireOutfitTags)
+	}
+
+	if weight, _ := bars.Weight.Get(); weight.Base.Or(-1) != 0 || weight.Conditions != 2 || weight.Unconditional() {
+		t.Errorf("bars' weight = %+v, want a base of 0 changed by two modifiers", weight)
+	}
+
+	named, _ := clothes.Modifier("named")
+	if named.Weight.Set || named.Genes[0].Mode != "modify_multiply" || named.Genes[0].Strength() != 1.1 {
+		t.Errorf("named = %+v, want no weight and the height multiplied", named)
+	}
+}
+
+// The text of a span is read from its file, and a span the file no longer
+// holds is an error.
+func TestSpanText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "modifiers.txt")
+	if err := os.WriteFile(path, append([]byte{0xef, 0xbb, 0xbf}, "group = { one = { weight = { base = 2 } } }\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	data, _ := os.ReadFile(path)
+	file := folders.File{Relative: "gfx/portraits/portrait_modifiers/modifiers.txt", Path: path, Source: "mod"}
+	table := ReadModifiers(script.Parse(string(data)), file, &report.Collector{})
+
+	group, _ := table.Get("group")
+	weight, _ := group.Modifiers[0].Weight.Get()
+
+	if text, err := weight.Source.Text(); err != nil || text != "weight = { base = 2 }" {
+		t.Errorf("the weight's text = %q, %v", text, err)
+	}
+
+	if err := os.WriteFile(path, []byte("group = {}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := weight.Source.Text(); err == nil {
+		t.Error("read a span the file no longer holds")
+	}
+}
+
 // A modifier of the wrong shape, a gene modifier of a kind the package does
 // not know and one that names no gene are reported, and what can be read
 // stays.
