@@ -1207,3 +1207,35 @@ morph_genes = {
 		t.Errorf("decals = %+v", decals)
 	}
 }
+
+// Picks lists what the strengths of a range pick, each with the part of the
+// range that picks it, which Pick agrees with at the middle of each part.
+func TestAccessoryPicks(t *testing.T) {
+	accessories := &Accessories{Choices: []Choice{{Weight: 1, Accessory: "a"}, {Weight: 1, Accessory: "b"}, {Weight: 2, Accessory: "c"}, {Weight: 0, Accessory: "never"}}}
+
+	for _, test := range []struct {
+		within Range
+		want   []Picked
+	}{
+		{Range{0, 1}, []Picked{{Choice{1, "a"}, Range{0, 0.25}}, {Choice{1, "b"}, Range{0.25, 0.5}}, {Choice{2, "c"}, Range{0.5, 1}}}},
+		{Range{0.3, 0.6}, []Picked{{Choice{1, "b"}, Range{0.3, 0.5}}, {Choice{2, "c"}, Range{0.5, 0.6}}}},
+		{Range{0.5, 0.5}, []Picked{{Choice{2, "c"}, Range{0.5, 0.5}}}},
+		{Range{1, 1}, []Picked{{Choice{2, "c"}, Range{1, 1}}}},
+		{Range{0.6, 0.3}, []Picked{{Choice{1, "b"}, Range{0.3, 0.5}}, {Choice{2, "c"}, Range{0.5, 0.6}}}},
+	} {
+		got := accessories.Picks(test.within)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("Picks(%v) = %v, want %v", test.within, got, test.want)
+		}
+
+		for _, picked := range got {
+			if choice, _ := accessories.Pick(picked.At(0.5)); choice != picked.Choice {
+				t.Errorf("Pick at the middle of %v picks %s, want %s", picked.Range, choice.Accessory, picked.Accessory)
+			}
+		}
+	}
+
+	if picks := (&Accessories{}).Picks(Range{0, 1}); picks != nil {
+		t.Errorf("nothing to pick from picks %v", picks)
+	}
+}

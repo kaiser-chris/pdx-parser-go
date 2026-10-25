@@ -116,14 +116,80 @@ func (a *Accessories) Pick(strength float64) (Choice, bool) {
 	point := min(max(strength, 0), 1) * float64(total)
 	reached := 0
 
+	var last Choice
+
 	for _, choice := range a.Choices {
-		reached += max(choice.Weight, 0)
+		if choice.Weight <= 0 {
+			continue
+		}
+
+		reached += choice.Weight
+		last = choice
+
 		if point < float64(reached) {
 			return choice, true
 		}
 	}
 
-	return a.Choices[len(a.Choices)-1], true
+	// The strongest strength falls on the end of the last span, which is the
+	// last choice that has one, not one of no weight written after it.
+	return last, true
+}
+
+// Picked is an accessory the strengths of a range pick, and the part of the
+// range that picks it.
+type Picked struct {
+	Choice
+	Range
+}
+
+// Picks returns the accessories the strengths of a range pick, in the order
+// written, each with the part of the range that picks it: what a portrait
+// modifier that gives an accessory gene a range, such as range = { 0 1 },
+// may dress a character in. A choice of no weight is never picked. There is
+// none for a template of nothing to pick from.
+func (a *Accessories) Picks(within Range) []Picked {
+	total := 0
+
+	for _, choice := range a.Choices {
+		total += max(choice.Weight, 0)
+	}
+
+	if total == 0 {
+		return nil
+	}
+
+	low, high := min(max(within.Min, 0), 1), min(max(within.Max, 0), 1)
+	if low > high {
+		low, high = high, low
+	}
+
+	var picks []Picked
+
+	reached := 0
+
+	for _, choice := range a.Choices {
+		weight := max(choice.Weight, 0)
+		if weight == 0 {
+			continue
+		}
+
+		from, to := float64(reached)/float64(total), float64(reached+weight)/float64(total)
+		reached += weight
+
+		// A range of one strength picks what Pick does for it, which is the
+		// choice whose span holds it, its end the start of the next.
+		switch {
+		case low == high && (low < from || low >= to) && !(low == 1 && to == 1):
+			continue
+		case low != high && (high <= from || low >= to):
+			continue
+		}
+
+		picks = append(picks, Picked{Choice: choice, Range: Range{Min: max(from, low), Max: min(to, high)}})
+	}
+
+	return picks
 }
 
 // The keys of an accessory gene.
