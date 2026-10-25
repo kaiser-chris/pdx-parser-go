@@ -189,7 +189,7 @@ func (s *stores) add(document *script.Document, file folders.File, collector *re
 			}
 
 			for _, inner := range field.Value.Fields {
-				addGenes(document, inner, special, file, collector)
+				addGenes(document, inner, special, kinds, file, collector)
 			}
 
 			for _, item := range field.Value.Items {
@@ -200,12 +200,19 @@ func (s *stores) add(document *script.Document, file folders.File, collector *re
 			continue
 		}
 
-		addGenes(document, field, kinds, file, collector)
+		addGenes(document, field, kinds, special, file, collector)
 	}
 }
 
 // addGenes reads a block of genes of one kind into its store.
-func addGenes(document *script.Document, field script.Field, kinds map[string]*database.Store, file folders.File, collector *report.Collector) {
+//
+// A gene that changes one defined among the genes of the other section, the
+// special genes for the others and the others for the special genes, goes
+// into that section's store, which holds the gene it changes: the game
+// injects into the gene of the key, wherever it is defined, as a DLC of
+// Europa Universalis 5 injects into the clothes from accessory_genes, which
+// the game defines among its special genes.
+func addGenes(document *script.Document, field script.Field, kinds, others map[string]*database.Store, file folders.File, collector *report.Collector) {
 	store, ok := kinds[field.Key]
 	if !ok {
 		collector.Addf(report.SeverityInfo, file.Source, file.Path, field.Line, field.Column, "",
@@ -220,7 +227,7 @@ func addGenes(document *script.Document, field script.Field, kinds map[string]*d
 
 	for _, gene := range field.Value.Fields {
 		comment, _ := document.Comment(gene.Line)
-		store.Add(gene, comment, file, collector)
+		storeOf(store, others[field.Key], gene.Key).Add(gene, comment, file, collector)
 	}
 
 	for _, item := range field.Value.Items {
@@ -400,4 +407,23 @@ func (g *Genes) Age(age Age) (mode string, curve Curve, ok bool) {
 	}
 
 	return preset.Mode, preset.Curve, true
+}
+
+// storeOf is the store a gene under a key goes into: its own section's, or
+// the other section's where the key changes a gene only that one defines.
+func storeOf(own, other *database.Store, raw string) *database.Store {
+	mode, key, _ := database.SplitKey(raw)
+	if mode == database.ModeCreate || other == nil {
+		return own
+	}
+
+	if _, defined := own.Get(key); defined {
+		return own
+	}
+
+	if _, defined := other.Get(key); defined {
+		return other
+	}
+
+	return own
 }

@@ -1240,3 +1240,56 @@ func TestAccessoryPicks(t *testing.T) {
 		t.Errorf("nothing to pick from picks %v", picks)
 	}
 }
+
+// A gene that injects into one the other section defines goes into it: a
+// DLC's accessory_genes inject into the clothes the game defines among its
+// special genes, as Europa Universalis 5's do, rather than making a second
+// clothes of the DLC's templates alone. A gene the other section does not
+// define stays where it is written.
+func TestInjectIntoTheOtherSection(t *testing.T) {
+	collected := newStores()
+	collector := &report.Collector{}
+
+	base := folders.File{Relative: "common/genes/03_clothes.txt", Path: "03_clothes.txt", Source: "game"}
+	dlc := folders.File{Relative: "common/genes/dlc_clothes.txt", Path: "dlc_clothes.txt", Source: "dlc"}
+
+	collected.add(script.Parse(`special_genes = {
+	accessory_genes = {
+		clothes = {
+			commoner = { index = 0 male = { 1 = male_commoner } }
+		}
+	}
+}`), base, collector)
+
+	collected.add(script.Parse(`accessory_genes = {
+	INJECT_OR_CREATE:clothes = {
+		phoenix = { index = 1 male = { 1 = male_phoenix } }
+	}
+	INJECT_OR_CREATE:capes = {
+		cape = { index = 0 male = { 1 = male_cape } }
+	}
+}`), dlc, collector)
+
+	all := collected.decode(collector)
+
+	for _, diagnostic := range collector.Diagnostics.Filter(report.SeverityWarning) {
+		t.Errorf("unexpected: %s", diagnostic)
+	}
+
+	clothes, ok := all.SpecialAccessoryGenes.Get("clothes")
+	if !ok || len(clothes.Templates) != 2 {
+		t.Fatalf("the special clothes are %+v, want the game's template and the DLC's", clothes)
+	}
+
+	if all.AccessoryGenes.Has("clothes") {
+		t.Error("the DLC's clothes were made a second gene among the others")
+	}
+
+	if gene, ok := all.AccessoryGene("clothes"); !ok || len(gene.Templates) != 2 {
+		t.Errorf("AccessoryGene finds the clothes as %+v, want both templates", gene)
+	}
+
+	if !all.AccessoryGenes.Has("capes") {
+		t.Error("a gene the special genes do not define was not made among the others")
+	}
+}
