@@ -147,3 +147,80 @@ func TestWritePersistentShape(t *testing.T) {
 		t.Errorf("read back %+v, %v", read, collector.Diagnostics)
 	}
 }
+
+// A written group of portrait modifiers is read back as the same settings and
+// the same changes of the genes, with each weight as it was given.
+func TestWriteModifierGroup(t *testing.T) {
+	group := &ModifierGroup{
+		Definition:        database.Definition{Key: "manaflow_auras"},
+		Usage:             "game",
+		SelectionBehavior: "weighted_random",
+		Fallback:          "glow",
+		Priority:          database.Some(2.5),
+		Gruesome:          database.Some(false),
+		Modifiers: []PortraitModifier{
+			{
+				Name: "glow",
+				Genes: []GeneModifier{
+					{Kind: keyAccessory, Mode: "add", Gene: "outfits", Template: "european_outfits_agitator", Range: database.Some(Range{Min: 0, Max: 1}), Type: "male"},
+					{Kind: keyMorph, Mode: "modify", Gene: "gene_height", Template: "normal_height", Value: database.Some(0.25)},
+					{Kind: keyColor, Mode: "replace", Gene: "hair_color", X: database.Some(0.1), Y: database.Some(0.9)},
+				},
+				OutfitTags:       []string{"no_clothes"},
+				IgnoreOutfitTags: database.Some(true),
+			},
+			{Name: "nothing"},
+		},
+	}
+
+	weights := map[string]string{
+		"glow": "weight = {\n\t\t\t# TODO: decide\n\t\t\tbase = 0\n\n\t\t\tmodifier = { add = 10 is_female = no }\n\t\t}",
+	}
+
+	written := WriteModifierGroup(group, func(modifier *PortraitModifier) string { return weights[modifier.Name] })
+
+	document := script.Parse(written)
+	for _, warning := range document.Warnings {
+		t.Errorf("parse: %s", warning)
+	}
+
+	collector := &report.Collector{}
+	table := ReadModifiers(document, testFile, collector)
+
+	for _, diagnostic := range collector.Diagnostics {
+		t.Errorf("read: %s", diagnostic)
+	}
+
+	read, ok := table.Get("manaflow_auras")
+	if !ok {
+		t.Fatalf("the group is not in\n%s", written)
+	}
+
+	if read.Usage != group.Usage || read.SelectionBehavior != group.SelectionBehavior || read.Fallback != group.Fallback || read.Priority != group.Priority || read.Gruesome != group.Gruesome {
+		t.Errorf("settings %+v, want those of %+v", read, group)
+	}
+
+	if len(read.Modifiers) != 2 {
+		t.Fatalf("%d modifiers, want 2 in\n%s", len(read.Modifiers), written)
+	}
+
+	glow := read.Modifiers[0]
+	if !slices.Equal(glow.Genes, group.Modifiers[0].Genes) || !slices.Equal(glow.OutfitTags, []string{"no_clothes"}) || glow.IgnoreOutfitTags != database.Some(true) {
+		t.Errorf("glow %+v, want %+v", glow, group.Modifiers[0])
+	}
+
+	weight, ok := glow.Weight.Get()
+	if !ok || weight.Base != database.Some(0.0) || weight.Conditions != 1 {
+		t.Errorf("weight %+v, want base 0 and one condition", glow.Weight)
+	}
+
+	// The weight is indented from its first line as it was, and its comment
+	// and blank line are kept.
+	if !strings.Contains(written, "\t\tweight = {\n\t\t\t# TODO: decide\n\t\t\tbase = 0\n\n\t\t\tmodifier") {
+		t.Errorf("the weight is not as it was given in\n%s", written)
+	}
+
+	if read.Modifiers[1].Weight.Set || len(read.Modifiers[1].Genes) != 0 {
+		t.Errorf("nothing %+v, want nothing", read.Modifiers[1])
+	}
+}

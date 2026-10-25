@@ -84,6 +84,102 @@ func TestPutDefinitionRefusesBrokenFiles(t *testing.T) {
 	}
 }
 
+const group = byteOrderMark + "clothes = {\n\tusage = game\n\n\tfirst = {\n\t\tweight = { base = 1 }\n\t}\n\n\tsecond = {\n\t\tweight = { base = 2 }\n\t}\n}\n\nheadgear = {\n\tusage = game\n}\n"
+
+// A member takes the place of the one of its key in the block, indented as
+// it was, and everything around it stays as it was.
+func TestPutMemberReplaces(t *testing.T) {
+	merged, err := PutMember(group, "clothes", "first", "first = {\n\tweight = { base = 5 }\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := strings.Replace(group, "first = {\n\t\tweight = { base = 1 }\n\t}", "first = {\n\t\tweight = { base = 5 }\n\t}", 1)
+	if merged != want {
+		t.Errorf("merged\n%q\nwant\n%q", merged, want)
+	}
+}
+
+// A new member goes after the block's last one, a blank line apart, at the
+// indentation of the members beside it.
+func TestPutMemberAdds(t *testing.T) {
+	merged, err := PutMember(group, "clothes", "third", "third = {\n\tweight = { base = 3 }\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := strings.Replace(group, "\t\tweight = { base = 2 }\n\t}\n}", "\t\tweight = { base = 2 }\n\t}\n\n\tthird = {\n\t\tweight = { base = 3 }\n\t}\n}", 1)
+	if merged != want {
+		t.Errorf("merged\n%q\nwant\n%q", merged, want)
+	}
+
+	// A block of nothing, written on one line, opens up to hold it.
+	merged, err = PutMember("INJECT:clothes = { }\n", "INJECT:clothes", "third", "third = { }")
+	if err != nil || merged != "INJECT:clothes = {\n\tthird = { }\n}\n" {
+		t.Errorf("into an empty block: %q, err %v", merged, err)
+	}
+}
+
+// A file without the block gets one at its end holding the member, and an
+// empty file gets it alone after a byte order mark.
+func TestPutMemberAddsTheBlock(t *testing.T) {
+	merged, err := PutMember(kept, "INJECT:clothes", "third", "third = {\n\tbase = 3\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := strings.TrimRight(kept, "\n") + "\n\nINJECT:clothes = {\n\tthird = {\n\t\tbase = 3\n\t}\n}\n"; merged != want {
+		t.Errorf("merged\n%q\nwant\n%q", merged, want)
+	}
+
+	merged, err = PutMember("", "INJECT:clothes", "third", "third = { }")
+	if err != nil || merged != byteOrderMark+"INJECT:clothes = {\n\tthird = { }\n}\n" {
+		t.Errorf("into an empty file: %q, err %v", merged, err)
+	}
+}
+
+// The file's own line breaks and indentation are kept, and a file the parser
+// had to read past something in is left alone.
+func TestPutMemberKeepsTheFile(t *testing.T) {
+	file := strings.ReplaceAll(strings.ReplaceAll(group, "\t", "    "), "\n", "\r\n")
+
+	merged, err := PutMember(file, "headgear", "hat", "hat = {\n\tbase = 1\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(merged, "\r\n\r\n    hat = {\r\n        base = 1\r\n    }\r\n}") || strings.Count(merged, "\n") != strings.Count(merged, "\r\n") {
+		t.Errorf("merged %q, want the member at four spaces with \\r\\n throughout", merged)
+	}
+
+	if _, err := PutMember("clothes = {\n\tfirst = {\n", "clothes", "first", "first = { }"); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("err %v, want ErrUnreadable", err)
+	}
+}
+
+func FuzzPutMember(f *testing.F) {
+	f.Add(group, "clothes", "third")
+	f.Add("a = { b = {", "a", "b")
+
+	f.Fuzz(func(t *testing.T, file, block, key string) {
+		if !IsKey(block) || !IsKey(key) {
+			return
+		}
+
+		merged, err := PutMember(file, block, key, key+" = { }")
+		if err != nil {
+			return
+		}
+
+		document := Parse(merged)
+		if index := lastDefinition(document, block); index < 0 {
+			t.Errorf("%q does not define %q after putting a member in", merged, block)
+		} else if _, ok := document.Fields[index].Value.Get(key); !ok {
+			t.Errorf("%q has no %q in %q after putting it in", merged, key, block)
+		}
+	})
+}
+
 func FuzzPutDefinition(f *testing.F) {
 	f.Add(kept, "second", "renamed")
 	f.Add("a = {", "a", "a")

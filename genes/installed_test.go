@@ -3,6 +3,7 @@ package genes
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -411,4 +412,54 @@ func TestInstalledModifiersReadBack(t *testing.T) {
 	}
 
 	t.Logf("%d groups, %d modifiers, %d of them weighted", table.Len(), modifiers, weighted)
+}
+
+// Every installed portrait modifier, written again with its weight as it is
+// written, is read back as the same changes of the genes and the same weight,
+// and so is every group written whole.
+func TestInstalledModifiersWriteBack(t *testing.T) {
+	set := folders.Open(installedSources(t))
+	table, _ := LoadModifiers(set)
+
+	weightOf := func(modifier *PortraitModifier) string {
+		weight, ok := modifier.Weight.Get()
+		if !ok {
+			return ""
+		}
+
+		text, err := weight.Source.Text()
+		if err != nil {
+			t.Fatalf("%s's weight: %v", modifier.Name, err)
+		}
+
+		return text
+	}
+
+	for key, group := range table.All() {
+		document := script.Parse(WriteModifierGroup(group, weightOf))
+		for _, warning := range document.Warnings {
+			t.Errorf("%s: %s", key, warning)
+		}
+
+		read, ok := ReadModifiers(document, testFile, &report.Collector{}).Get(key)
+		if !ok || len(read.Modifiers) != len(group.Modifiers) {
+			t.Errorf("%s is not read back whole", key)
+
+			continue
+		}
+
+		for index, modifier := range group.Modifiers {
+			back := read.Modifiers[index]
+			if back.Name != modifier.Name || !slices.Equal(back.Genes, modifier.Genes) || !slices.Equal(back.OutfitTags, modifier.OutfitTags) {
+				t.Errorf("%s %s is read back as %+v, want %+v", key, modifier.Name, back, modifier)
+			}
+
+			before, _ := modifier.Weight.Get()
+			after, _ := back.Weight.Get()
+
+			if before.Base != after.Base || before.Conditions != after.Conditions {
+				t.Errorf("%s %s's weight is read back as %+v, want %+v", key, modifier.Name, after, before)
+			}
+		}
+	}
 }

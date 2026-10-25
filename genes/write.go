@@ -3,6 +3,8 @@ package genes
 import (
 	"strconv"
 	"strings"
+
+	"github.com/kaiser-chris/pdx-parser-go/database"
 )
 
 // WriteDNA writes a DNA under a key the way the files of common/dna_data hold
@@ -163,4 +165,189 @@ func writeAllele(a Allele, colour bool) string {
 	}
 
 	return `"` + a.Template + `" ` + strconv.Itoa(a.Value)
+}
+
+// WriteModifier writes a portrait modifier the way the files of
+// gfx/portraits/portrait_modifiers hold one, which ReadModifiers reads back as
+// the same changes of the genes, written at the top, as a member of no group
+// yet:
+//
+//	european_agitator_clothes = {
+//		dna_modifiers = {
+//			accessory = {
+//				mode = add
+//				gene = outfits
+//				template = european_outfits_agitator
+//				range = { 0 1 }
+//			}
+//		}
+//		weight = {
+//			base = 0
+//		}
+//	}
+//
+// weight is the weight as script, from its key to its closing brace, such as
+// the text of the modifier's Weight.Source, which the package keeps as it is
+// written rather than reading; it is written as it is, its lines indented as
+// they were below its first, and nothing is written for none. Lines end with
+// "\n" and are indented by tabs, which script.PutMember turns into the line
+// breaks and the indentation of the file the modifier is put into.
+func WriteModifier(modifier *PortraitModifier, weight string) string {
+	var out strings.Builder
+
+	line := func(depth int, text string) {
+		out.WriteString(strings.Repeat("\t", depth))
+		out.WriteString(text)
+		out.WriteString("\n")
+	}
+
+	line(0, modifier.Name+" = {")
+
+	if len(modifier.Genes) > 0 {
+		line(1, keyDNAModifiers+" = {")
+
+		for _, gene := range modifier.Genes {
+			line(2, gene.Kind+" = {")
+
+			for _, field := range geneModifierFields(gene) {
+				line(3, field)
+			}
+
+			line(2, "}")
+		}
+
+		line(1, "}")
+	}
+
+	if len(modifier.OutfitTags) > 0 {
+		line(1, keyOutfitTags+" = { "+strings.Join(modifier.OutfitTags, " ")+" }")
+	}
+
+	if flag, ok := modifier.RequireOutfitTags.Get(); ok {
+		line(1, keyRequireOutfitTags+" = "+yesNo(flag))
+	}
+
+	if flag, ok := modifier.IgnoreOutfitTags.Get(); ok {
+		line(1, keyIgnoreOutfitTags+" = "+yesNo(flag))
+	}
+
+	if weight = strings.TrimSpace(strings.ReplaceAll(weight, "\r\n", "\n")); weight != "" {
+		for _, text := range strings.Split(dedented(weight), "\n") {
+			if strings.TrimSpace(text) == "" {
+				out.WriteString("\n")
+			} else {
+				line(1, text)
+			}
+		}
+	}
+
+	out.WriteString("}")
+
+	return out.String()
+}
+
+// WriteModifierGroup writes a group of portrait modifiers the way the files of
+// gfx/portraits/portrait_modifiers hold one, which ReadModifiers reads back as
+// the same group: its settings, those the group gives, and then its
+// modifiers, a blank line apart, each written by WriteModifier with the
+// weight weights gives it. It ends with its closing brace, as WriteModifier.
+func WriteModifierGroup(group *ModifierGroup, weights func(*PortraitModifier) string) string {
+	var out strings.Builder
+
+	out.WriteString(group.Key + " = {\n")
+
+	setting := func(key, value string) {
+		if value != "" {
+			out.WriteString("\t" + key + " = " + value + "\n")
+		}
+	}
+
+	setting(keyUsage, group.Usage)
+	setting(keySelectionBehavior, group.SelectionBehavior)
+	setting(keyFallback, group.Fallback)
+
+	if priority, ok := group.Priority.Get(); ok {
+		setting(keyPriority, strconv.FormatFloat(priority, 'f', -1, 64))
+	}
+
+	if gruesome, ok := group.Gruesome.Get(); ok {
+		setting(keyGruesome, yesNo(gruesome))
+	}
+
+	for index := range group.Modifiers {
+		modifier := &group.Modifiers[index]
+
+		out.WriteString("\n")
+
+		for _, text := range strings.Split(WriteModifier(modifier, weights(modifier)), "\n") {
+			if text != "" {
+				out.WriteString("\t" + text)
+			}
+
+			out.WriteString("\n")
+		}
+	}
+
+	out.WriteString("}")
+
+	return out.String()
+}
+
+// geneModifierFields are the fields of a change of a gene, in the order the
+// games' files write them.
+func geneModifierFields(gene GeneModifier) []string {
+	var fields []string
+
+	text := func(key, value string) {
+		if value != "" {
+			fields = append(fields, key+" = "+value)
+		}
+	}
+
+	number := func(key string, value database.Opt[float64]) {
+		if value.Set {
+			fields = append(fields, key+" = "+strconv.FormatFloat(value.Value, 'f', -1, 64))
+		}
+	}
+
+	text(keyMode, gene.Mode)
+	text(keyGene, gene.Gene)
+	text(keyTemplate, gene.Template)
+	number(keyValue, gene.Value)
+
+	if spread, ok := gene.Range.Get(); ok {
+		fields = append(fields, keyRange+" = { "+strconv.FormatFloat(spread.Min, 'f', -1, 64)+" "+strconv.FormatFloat(spread.Max, 'f', -1, 64)+" }")
+	}
+
+	text(keyAccessory, gene.Accessory)
+	number(keyX, gene.X)
+	number(keyY, gene.Y)
+	text(keyType, gene.Type)
+
+	return fields
+}
+
+// dedented takes from every line of text after its first the indentation its
+// last line has, which a block's closing brace has where it is written, so
+// that a block cut from a file is indented from its first line as it was in
+// the file.
+func dedented(text string) string {
+	lines := strings.Split(text, "\n")
+	last := lines[len(lines)-1]
+	indent := last[:len(last)-len(strings.TrimLeft(last, " \t"))]
+
+	for index := 1; index < len(lines); index++ {
+		lines[index] = strings.TrimPrefix(lines[index], indent)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// yesNo writes a flag as the games do.
+func yesNo(flag bool) string {
+	if flag {
+		return "yes"
+	}
+
+	return "no"
 }
