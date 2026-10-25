@@ -194,14 +194,18 @@ func (d *Decal) PostSkinColor() bool {
 }
 
 // Alpha returns how opaque the decal is at a strength of the gene from 0 to
-// 1, before age changes it: by the alpha curve, or as opaque as the gene is
-// strong where there is none, as the shipped files say of it.
+// 1, before age changes it: by the alpha curve, or wholly where there is
+// none. The shipped files say a decal without a curve is interpolated
+// linearly, but the game draws one wholly at every strength: Victoria 3's
+// portrait modifiers add the decals of a wound at a value of 0, and its
+// portrait editor draws the wound at a strength of 0 as at any other. Which
+// template of the gene is picked is what says whether it is laid.
 func (d *Decal) Alpha(strength float64) float64 {
 	if len(d.AlphaCurve) > 0 {
 		return d.AlphaCurve.At(strength)
 	}
 
-	return strength
+	return 1
 }
 
 // DecalTextures holds one value for each texture of a decal.

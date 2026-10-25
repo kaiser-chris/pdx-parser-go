@@ -601,7 +601,7 @@ func TestAtAge(t *testing.T) {
 	}
 }
 
-// A decal is as opaque as its alpha curve says, or as the gene is strong
+// A decal is as opaque as its alpha curve says, or wholly at any strength
 // without one, changed by its age and kept between 0 and 1.
 func TestDecalAlpha(t *testing.T) {
 	genes, _ := read(t, `age_presets = {
@@ -615,9 +615,10 @@ func TestDecalAlpha(t *testing.T) {
 		at       float64
 		want     float64
 	}{
-		{Decal{}, 0.4, 0.5, 0.4},
+		{Decal{}, 0.4, 0.5, 1},
+		{Decal{}, 0, 0.5, 1},
 		{Decal{AlphaCurve: Curve{{0, 0}, {0.75, 1}, {1, 1}}}, 0.375, 0.5, 0.5},
-		{Decal{Age: Age{Preset: "grown"}}, 0.8, 0.1, 0.4},
+		{Decal{Age: Age{Preset: "grown"}}, 0.8, 0.1, 0.5},
 		{Decal{Age: Age{Mode: ModeMultiply, Curve: Curve{{0.25, 0}, {0.6, 1}}}}, 1, 0.25, 0},
 		{Decal{Age: Age{Preset: "aged"}}, 0.6, 1, 1},
 		{Decal{AlphaCurve: Curve{{0, -1}}}, 0.5, 0.5, 0},
