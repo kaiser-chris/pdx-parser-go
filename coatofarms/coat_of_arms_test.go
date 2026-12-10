@@ -1,4 +1,4 @@
-package victoria3
+package coatofarms
 
 import (
 	"image/color"
@@ -13,18 +13,23 @@ import (
 
 // readArms reads coats of arms from script, without any folder to read it
 // from.
-func readArms(input string) (database.Table[CoatOfArms], report.Diagnostics) {
+func readArms(input string) (database.Table[CoatOfArms[Instance]], report.Diagnostics) {
 	collector := &report.Collector{}
 
-	arms, _ := ReadCoatOfArms(script.Parse(input),
-		folders.File{Relative: "common/test.txt", Path: "test.txt", Source: "test"}, collector)
+	arms, _ := Read(script.Parse(input),
+		folders.File{Relative: "common/test.txt", Path: "test.txt", Source: "test"}, collector, decodePlain)
 
 	return arms, collector.Diagnostics
 }
 
+// decodePlain reads coats of arms as they are, with nothing a game adds.
+func decodePlain(store *database.Store, collector *report.Collector, templates bool) database.Table[CoatOfArms[Instance]] {
+	return Decode(store, collector, templates, func(arms CoatOfArms[Instance]) *CoatOfArms[Instance] { return &arms })
+}
+
 // oneArms reads a single coat of arms and fails the test over any warning,
 // which keeps every test that is not about diagnostics honest.
-func oneArms(t *testing.T, input string) *CoatOfArms {
+func oneArms(t *testing.T, input string) *CoatOfArms[Instance] {
 	t.Helper()
 
 	table, diagnostics := readArms(input)
@@ -57,11 +62,11 @@ TST = {
 
 	for _, layer := range arms.Layers {
 		switch typed := layer.(type) {
-		case *ColoredEmblem:
+		case *ColoredEmblem[Instance]:
 			kinds = append(kinds, "colored "+typed.Texture.File)
-		case *TexturedEmblem:
+		case *TexturedEmblem[Instance]:
 			kinds = append(kinds, "textured "+typed.Texture.File)
-		case *SubCoatOfArms:
+		case *SubCoatOfArms[Instance]:
 			kinds = append(kinds, "sub "+typed.Parent)
 		}
 	}
@@ -86,7 +91,7 @@ TST = {
 `)
 
 	// A layer without an instance is drawn once, centred and at full size.
-	first := arms.Layers[0].(*ColoredEmblem)
+	first := arms.Layers[0].(*ColoredEmblem[Instance])
 	if len(first.Instances) != 0 {
 		t.Errorf("instances = %+v, want none kept for a layer that has none", first.Instances)
 	}
@@ -95,7 +100,7 @@ TST = {
 		t.Errorf("placements = %+v, want the one default placement", placements)
 	}
 
-	second := arms.Layers[1].(*ColoredEmblem)
+	second := arms.Layers[1].(*ColoredEmblem[Instance])
 
 	want := Instance{Position: Vec2{X: 0.25, Y: 0.75}, Scale: Vec2{X: -0.5, Y: 0.5}, Rotation: 90}
 	if second.Instances[0] != want {
@@ -108,7 +113,7 @@ TST = {
 		t.Errorf("instance = %+v, want a narrow full height bar", got)
 	}
 
-	sub := arms.Layers[2].(*SubCoatOfArms)
+	sub := arms.Layers[2].(*SubCoatOfArms[Instance])
 	if got := sub.Instances[0]; got.Offset != (Vec2{X: 0.5}) || got.Scale != (Vec2{X: 0.5, Y: 1}) {
 		t.Errorf("sub instance = %+v, want the right half", got)
 	}
@@ -148,7 +153,7 @@ TST = {
 		}
 	}
 
-	emblem := arms.Layers[0].(*ColoredEmblem)
+	emblem := arms.Layers[0].(*ColoredEmblem[Instance])
 
 	if emblem.Texture.List != "ce_stars" {
 		t.Errorf("emblem texture = %+v, want a random pick", emblem.Texture)
@@ -217,7 +222,7 @@ TST = {
 	}
 
 	// What could be read is still there.
-	emblem := arms.Layers[0].(*ColoredEmblem)
+	emblem := arms.Layers[0].(*ColoredEmblem[Instance])
 	if emblem.Texture.File != "a.dds" {
 		t.Errorf("texture = %+v, want it read in spite of the rest", emblem.Texture)
 	}
@@ -255,7 +260,7 @@ func TestTemplatesAreKeptApartAndEveryFileKeepsThem(t *testing.T) {
 	collector := &report.Collector{}
 	set := folders.Open([]folders.Source{{Name: "Victoria 3", Path: "../testdata/game"}})
 
-	arms, templates := collectCoatOfArms(set, collector)
+	arms, templates := Collect(set, collector)
 
 	if _, ok := arms.Get(keyTemplate); ok {
 		t.Error("the template block was read as a coat of arms of its own")
@@ -314,5 +319,42 @@ func TestHSVRoundTrip(t *testing.T) {
 		if back := HSVToRGB(hue, saturation, brightness); back != value {
 			t.Errorf("%v came back as %v", value, back)
 		}
+	}
+}
+
+// Depth is a field of Crusader Kings 3. Read with nothing a game adds, it is
+// one nobody asked about, and is reported as such.
+func TestAGameAddsWhatOnlyItReads(t *testing.T) {
+	_, diagnostics := readArms(`TST = { colored_emblem = { texture = "a.dds" instance = { depth = 2 } } }`)
+
+	found := false
+
+	for _, diagnostic := range diagnostics {
+		if strings.Contains(diagnostic.Message, "unknown field depth") {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Errorf("diagnostics = %v, want depth reported as unknown", diagnostics)
+	}
+}
+
+func TestCopyDrawingCopies(t *testing.T) {
+	from := oneArms(t, `TST = { pattern = "p.dds" color1 = "red" textured_emblem = { texture = "t.dds" mask = { 1 } } }`)
+
+	copied := CoatOfArms[Instance]{}
+	copied.Key = "OTHER"
+	copied.CopyDrawing(from)
+
+	if copied.Key != "OTHER" || copied.Pattern.File != "p.dds" || len(copied.Layers) != 1 {
+		t.Fatalf("copy = %+v, want the drawing under its own key", copied)
+	}
+
+	copied.Layers[0].(*TexturedEmblem[Instance]).Masks[0] = 3
+	copied.Colors[0].Value = NamedColor{Name: "blue"}
+
+	if from.Layers[0].(*TexturedEmblem[Instance]).Masks[0] != 1 || from.Colors[0].Value != (NamedColor{Name: "red"}) {
+		t.Errorf("changing the copy changed the original: %+v", from)
 	}
 }

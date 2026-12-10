@@ -32,12 +32,16 @@ none of the general packages depend on any particular game.
 | [`asset`](asset) | Reads the 3D asset definitions in the `.asset` files anywhere below `gfx`: the `pdxmesh`, `entity` and `skeletal_animation_set` definitions, the references between them, and the files they name. | `script`, `folders`, `database`, `report` | Follows the engine. |
 | [`genes`](genes) | Reads the genes of the portraits in `common/genes`: morph genes and the attributes they set and the decals they lay, accessory genes, colour genes and age presets. Also the DNA of the characters in `common/dna_data`, the ethnicities of `common/ethnicities` and the DNA they preview as, the portrait accessories of `gfx/portraits/accessories`, the animation sets of `gfx/portraits/portrait_animations` with the portrait modifiers their variants name, and the portrait modifiers of `gfx/portraits/portrait_modifiers`, such as the props an animation holds. Writes a DNA as `common/dna_data` holds one or as the game's persistent DNA, and reads and writes DNA strings. | `script`, `folders`, `database`, `report` | Follows the engine. |
 | [`portrait`](portrait) | Reads how the engine stages a portrait: the environments of `gfx/portraits/environments`, their cubemaps and lights, the cameras of `gfx/portraits/cameras`, and the exposure, tonemap, bloom and colour settings of `gfx/portraits/jomini_environment.txt`, and how `gfx/portraits/portraitsettings.txt` puts a portrait together: the head and torso of each age and sex, the joints the head is attached by, and whether the palettes are sRGB. | `script`, `folders`, `database`, `report` | Follows the engine. |
-| [`victoria3`](victoria3) | The economy of Victoria 3: goods, buildings, production methods, pops, companies, technologies and eras. Also its coats of arms and named colours. | all of the above | **Follows the game.** Written against 1.13. |
+| [`coatofarms`](coatofarms) | The coats of arms of the games that write them as a pattern and a stack of emblems, in `common/coat_of_arms/coat_of_arms`: what they all have in common, with the named colours of `common/named_colors` and the pictures of `gfx/coat_of_arms`. Generic over the placement of a layer, which is where a game adds fields of its own. | `script`, `folders`, `database`, `report` | Follows the engine. |
+| [`victoria3`](victoria3) | The economy of Victoria 3: goods, buildings, production methods, pops, companies, technologies and eras. Also its coats of arms. | all of the above | **Follows the game.** Written against 1.13. |
+| [`europauniversalis5`](europauniversalis5) | The coats of arms of Europa Universalis 5. | `coatofarms` and below | **Follows the game.** |
+| [`crusaderkings3`](crusaderkings3) | The coats of arms of Crusader Kings 3, with the depth of each placement and the aliases among them. | `coatofarms` and below | **Follows the game.** |
 
-`victoria3` is the one package expected to date. When the game adds or renames
-fields it keeps working, reporting what it does not know, but its types need
-updating to cover them. Everything it does can be done for any other kind of
-definition, or any other game, with `database`.
+The game packages, `victoria3`, `europauniversalis5` and `crusaderkings3`, are
+the ones expected to date. When a game adds or renames fields they keep
+working, reporting what they do not know, but their types need updating to
+cover them. Everything they do can be done for any other kind of definition,
+or any other game, with `database`.
 
 ## Examples
 
@@ -99,13 +103,13 @@ laws := database.Decode(store, collector, func(r *database.Reader, _ *database.D
 ### Reading the coats of arms
 
 ```go
-heraldry := victoria3.LoadHeraldry(set)
+coats := victoria3.LoadCoatsOfArms(set)
 
-arms, _ := heraldry.CoatOfArms.Get("TUR")
+arms, _ := coats.CoatOfArms.Get("TUR")
 fmt.Println(arms.Pattern.File) // pattern_solid.tga
 
 color, _ := arms.Colors.Get("color1")
-fmt.Println(color.Resolve(heraldry.Colors, arms.Colors)) // the named colour, resolved
+fmt.Println(color.Resolve(coats.Colors, arms.Colors)) // the named colour, resolved
 
 for _, layer := range arms.Layers {
 	emblem, ok := layer.(*victoria3.ColoredEmblem)
@@ -115,8 +119,12 @@ for _, layer := range arms.Layers {
 }
 ```
 
-The coats of arms of Europa Universalis 5 are written the same way and are
-read by the same code, layers, mods and all.
+What the games have in common is read by [`coatofarms`](coatofarms). Each
+game has its own coat of arms type that embeds the common one, so that it can
+grow fields of its own: `europauniversalis5.LoadCoatsOfArms` reads the same
+fields as Victoria 3, and `crusaderkings3.LoadCoatsOfArms` adds the depth of a
+placement and resolves the coats of arms written as another one's key
+(`d_agder = c_agder`) into copies of it, with `AliasOf` saying which.
 
 ### Localization
 

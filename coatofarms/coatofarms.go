@@ -1,4 +1,22 @@
-package victoria3
+// Package coatofarms reads the coats of arms of the games that write them the
+// way Victoria 3, Europa Universalis 5 and Crusader Kings 3 do: a pattern and
+// a stack of emblems in common/coat_of_arms/coat_of_arms, drawn in the named
+// colours of common/named_colors with the pictures of gfx/coat_of_arms.
+//
+// It holds what those games have in common. Each game's package has its own
+// coat of arms, which embeds the one here and adds what only that game has,
+// and its own LoadCoatsOfArms; reading through those is the usual way in:
+//
+//	data := victoria3.LoadCoatsOfArms(set)
+//
+//	arms, _ := data.CoatOfArms.Get("TUR")
+//	color, _ := arms.Colors.Get("color1")
+//	fmt.Println(color.Resolve(data.Colors, arms.Colors))
+//
+// The types are generic over the placement of a layer, I, because that is
+// where a game can add fields of its own deep inside a coat of arms, as
+// Crusader Kings 3 adds a depth to each.
+package coatofarms
 
 import (
 	"github.com/kaiser-chris/pdx-parser-go/database"
@@ -7,23 +25,24 @@ import (
 	"github.com/kaiser-chris/pdx-parser-go/script"
 )
 
-// Heraldry is the coats of arms of a set of folders, the named colours they
-// are drawn in, and the pictures they draw.
+// Data is the coats of arms of a set of folders, the named colours they
+// are drawn in, and the pictures they draw. A is the game's own coat of arms.
 //
-// It is loaded apart from the economy: a game and its mods hold thousands of
-// coats of arms, which only a tool that draws flags has any use for.
-type Heraldry struct {
+// It is loaded apart from everything else a game holds: a game and its mods
+// hold thousands of coats of arms, which only a tool that draws flags has any
+// use for.
+type Data[A any] struct {
 	// Sources are the names of the folders that could be read, in load order.
 	Sources []string
 
 	// CoatOfArms are the coats of arms, by key.
-	CoatOfArms database.Table[CoatOfArms]
+	CoatOfArms database.Table[A]
 
 	// Templates are the building blocks in the template blocks of the files,
 	// which the game puts the coats of arms of new countries together from.
 	// They are read the same way and kept apart, because they are not coats
 	// of arms a country can be given.
-	Templates database.Table[CoatOfArms]
+	Templates database.Table[A]
 
 	// Colors are the named colours, resolved.
 	Colors Palette
@@ -36,13 +55,24 @@ type Heraldry struct {
 	Diagnostics report.Diagnostics
 }
 
+// DecodeStore turns the definitions collected from the coat of arms folder
+// into a game's own coats of arms, once every file has been read. templates
+// says the store holds the templates rather than the coats of arms
+// themselves.
+//
+// It is how a game's package hands its own decoding to Load and Read. Most
+// call database.Decode with DecodeCoatOfArms; a game whose files hold more
+// than definitions, such as Crusader Kings 3 with its aliases, works on the
+// store around it.
+type DecodeStore[A any] func(store *database.Store, collector *report.Collector, templates bool) database.Table[A]
+
 // FolderCoatOfArms is where the coats of arms are defined.
 var FolderCoatOfArms = folders.Folder{Path: "common/coat_of_arms/coat_of_arms"}
 
 // The names the two kinds of definition go by in diagnostics.
 const (
-	kindCoatOfArms = "coat of arms"
-	kindTemplate   = "coat of arms template"
+	KindCoatOfArms = "coat of arms"
+	KindTemplate   = "coat of arms template"
 )
 
 // TextureKind is which part of a coat of arms a picture can be used for.
@@ -105,78 +135,68 @@ type TextureFile struct {
 	Kind TextureKind
 }
 
-// LoadHeraldry reads the coats of arms of a set of folders, with the colours
-// and the pictures they use.
+// Load reads the coats of arms of a set of folders, with the colours and the
+// pictures they use, decoding them with a game's decode.
 //
 // Loading never fails. Everything worth knowing about the files is in
 // Diagnostics.
-func LoadHeraldry(set *folders.Set) *Heraldry {
+func Load[A any](set *folders.Set, decode DecodeStore[A]) *Data[A] {
 	collector := &report.Collector{}
-	heraldry := &Heraldry{Sources: set.Names()}
+	data := &Data[A]{Sources: set.Names()}
 
-	heraldry.Colors = LoadPalette(set, collector)
+	data.Colors = LoadPalette(set, collector)
 
-	arms, templates := collectCoatOfArms(set, collector)
+	arms, templates := Collect(set, collector)
 
-	heraldry.CoatOfArms = decodeArms(arms, collector, false)
-	heraldry.Templates = decodeArms(templates, collector, true)
+	data.CoatOfArms = decode(arms, collector, false)
+	data.Templates = decode(templates, collector, true)
 
-	heraldry.Textures = LoadTextures(set, collector)
-	heraldry.Diagnostics = collector.Diagnostics
+	data.Textures = LoadTextures(set, collector)
+	data.Diagnostics = collector.Diagnostics
 
-	return heraldry
+	return data
 }
 
-// ReadCoatOfArms reads the coats of arms of one file that has already been
-// parsed: the definitions in it, and the templates of its template block.
+// Read reads the coats of arms of one file that has already been parsed: the
+// definitions in it, and the templates of its template block, decoded with a
+// game's decode.
 //
-// It is what LoadHeraldry does to every file of the coat of arms folder, for
-// a tool that has a single file in hand rather than a whole game. file only
-// places the diagnostics, so the zero value will do for a file that is not on
-// disk.
-func ReadCoatOfArms(document *script.Document, file folders.File, collector *report.Collector) (arms, templates database.Table[CoatOfArms]) {
-	armsStore := database.NewStore(kindCoatOfArms)
-	templateStore := database.NewStore(kindTemplate)
+// It is what Load does to every file of the coat of arms folder, for a tool
+// that has a single file in hand rather than a whole game. file only places
+// the diagnostics, so the zero value will do for a file that is not on disk.
+func Read[A any](document *script.Document, file folders.File, collector *report.Collector, decode DecodeStore[A]) (arms, templates database.Table[A]) {
+	armsStore := database.NewStore(KindCoatOfArms)
+	templateStore := database.NewStore(KindTemplate)
 
-	addCoatOfArms(document, file, armsStore, templateStore, collector)
+	Add(document, file, armsStore, templateStore, collector)
 
-	return decodeArms(armsStore, collector, false), decodeArms(templateStore, collector, true)
+	return decode(armsStore, collector, false), decode(templateStore, collector, true)
 }
 
-// decodeArms turns collected definitions into coats of arms.
-func decodeArms(store *database.Store, collector *report.Collector, templates bool) database.Table[CoatOfArms] {
-	return database.Decode(store, collector, func(r *database.Reader, _ *database.Definition) *CoatOfArms {
-		arms := decodeCoatOfArms(r)
-		arms.Template = templates
-
-		return arms
-	})
-}
-
-// collectCoatOfArms reads the coat of arms folder into two stores: the coats
-// of arms themselves, and the templates.
+// Collect reads the coat of arms folder into two stores: the coats of arms
+// themselves, and the templates.
 //
 // The templates of a file sit together in one template block, which every
 // file that has them writes again. Read as an ordinary definition, each of
 // those blocks would override the one before it and all but the last file's
 // templates would be lost, so the block is opened here and its contents are
 // collected as definitions of their own.
-func collectCoatOfArms(set *folders.Set, collector *report.Collector) (arms, templates *database.Store) {
+func Collect(set *folders.Set, collector *report.Collector) (arms, templates *database.Store) {
 	files, diagnostics := set.Files(FolderCoatOfArms)
 	collector.AddAll(diagnostics)
 
-	arms = database.NewStore(kindCoatOfArms)
-	templates = database.NewStore(kindTemplate)
+	arms = database.NewStore(KindCoatOfArms)
+	templates = database.NewStore(KindTemplate)
 
 	for _, parsed := range database.ParseFiles(files, collector) {
-		addCoatOfArms(parsed.Document, parsed.File, arms, templates, collector)
+		Add(parsed.Document, parsed.File, arms, templates, collector)
 	}
 
 	return arms, templates
 }
 
-// addCoatOfArms adds the definitions of one parsed file to the two stores.
-func addCoatOfArms(document *script.Document, file folders.File, arms, templates *database.Store, collector *report.Collector) {
+// Add adds the definitions of one parsed file to the two stores.
+func Add(document *script.Document, file folders.File, arms, templates *database.Store, collector *report.Collector) {
 	for _, field := range document.Fields {
 		comment, _ := document.Comment(field.Line)
 

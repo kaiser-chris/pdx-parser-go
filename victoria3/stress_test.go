@@ -8,6 +8,7 @@ import (
 
 	"math/rand"
 
+	"github.com/kaiser-chris/pdx-parser-go/coatofarms"
 	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/folders"
 	"github.com/kaiser-chris/pdx-parser-go/report"
@@ -55,12 +56,10 @@ func decodeEverything(input string) *Data {
 
 	// The coats of arms are decoded from the same document, and every value
 	// they hand out is asked for: a layer's placements, and a colour
-	// resolved against the palette read from the same input.
-	palette := Palette{}
-	readColors(script.Node{Kind: script.KindBlock, Fields: document.Fields}, palette, file, collector)
+	// resolved, through the slots of the coat of arms where it names one.
+	palette := coatofarms.Palette{}
 
-	arms := database.Decode(store("coat of arms"), collector,
-		func(r *database.Reader, _ *database.Definition) *CoatOfArms { return decodeCoatOfArms(r) })
+	arms, _ := ReadCoatOfArms(document, file, collector)
 
 	for _, coatOfArms := range arms.All() {
 		for _, layer := range coatOfArms.Layers {

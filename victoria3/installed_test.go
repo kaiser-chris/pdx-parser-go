@@ -8,6 +8,7 @@ import (
 
 	"path/filepath"
 
+	"github.com/kaiser-chris/pdx-parser-go/coatofarms"
 	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/folders"
 	"github.com/kaiser-chris/pdx-parser-go/report"
@@ -163,10 +164,10 @@ func itoa(value int) string {
 // for the typos the game ships and reads past.
 func TestLoadInstalledCoatOfArms(t *testing.T) {
 	sources := installedSources(t)
-	heraldry := LoadHeraldry(folders.Open(sources))
+	coats := LoadCoatsOfArms(folders.Open(sources))
 
 	counts := map[string]int{}
-	for _, diagnostic := range heraldry.Diagnostics {
+	for _, diagnostic := range coats.Diagnostics {
 		counts[diagnostic.Severity.String()+": "+diagnostic.Message]++
 	}
 
@@ -175,10 +176,10 @@ func TestLoadInstalledCoatOfArms(t *testing.T) {
 	}
 
 	t.Logf("coats of arms %d, templates %d, named colours %d, textures %d",
-		heraldry.CoatOfArms.Len(), heraldry.Templates.Len(), len(heraldry.Colors), len(heraldry.Textures))
+		coats.CoatOfArms.Len(), coats.Templates.Len(), len(coats.Colors), len(coats.Textures))
 
 	if len(sources) == 1 {
-		for _, diagnostic := range heraldry.Diagnostics.Filter(report.SeverityWarning) {
+		for _, diagnostic := range coats.Diagnostics.Filter(report.SeverityWarning) {
 			// A stray bracket inside a position, and the like: the game reads
 			// past its own typos and so does this, which is what the warning
 			// says.
@@ -190,9 +191,9 @@ func TestLoadInstalledCoatOfArms(t *testing.T) {
 		}
 	}
 
-	if heraldry.CoatOfArms.Len() < 100 || len(heraldry.Textures) < 100 {
+	if coats.CoatOfArms.Len() < 100 || len(coats.Textures) < 100 {
 		t.Errorf("read %d coats of arms and %d textures, want the thousands the game ships",
-			heraldry.CoatOfArms.Len(), len(heraldry.Textures))
+			coats.CoatOfArms.Len(), len(coats.Textures))
 	}
 
 	// Every picture and every sub coat of arms named should be one the game
@@ -200,14 +201,14 @@ func TestLoadInstalledCoatOfArms(t *testing.T) {
 	// only counted: the shipped files name a few colours that nothing
 	// defines, and the game draws those coats of arms all the same.
 	textures := map[string]bool{}
-	for _, texture := range heraldry.Textures {
+	for _, texture := range coats.Textures {
 		textures[strings.ToLower(filepath.Base(texture.Relative))] = true
 	}
 
 	unresolved := 0
 
-	for key, arms := range heraldry.CoatOfArms.All() {
-		unresolved += checkArms(t, heraldry, textures, key, arms)
+	for key, arms := range coats.CoatOfArms.All() {
+		unresolved += checkArms(t, coats, textures, key, arms)
 	}
 
 	t.Logf("%d colours name something nothing defines", unresolved)
@@ -215,10 +216,10 @@ func TestLoadInstalledCoatOfArms(t *testing.T) {
 
 // checkArms reports every picture and sub coat of arms a coat of arms names
 // that nothing has, and returns how many of its colours resolve to nothing.
-func checkArms(t *testing.T, heraldry *Heraldry, textures map[string]bool, key string, arms *CoatOfArms) int {
+func checkArms(t *testing.T, coats *CoatsOfArms, textures map[string]bool, key string, arms *CoatOfArms) int {
 	t.Helper()
 
-	picture := func(what string, texture Texture) {
+	picture := func(what string, texture coatofarms.Texture) {
 		if texture.File != "" && !textures[strings.ToLower(texture.File)] {
 			t.Errorf("%s: %s %s is not among the game's pictures", key, what, texture.File)
 		}
@@ -226,10 +227,10 @@ func checkArms(t *testing.T, heraldry *Heraldry, textures map[string]bool, key s
 
 	unresolved := 0
 
-	count := func(own, flag Colors) {
+	count := func(own, flag coatofarms.Colors) {
 		for _, color := range own {
-			if _, ok := color.Resolve(heraldry.Colors, flag); !ok {
-				if _, random := color.Value.(ListColor); !random {
+			if _, ok := color.Resolve(coats.Colors, flag); !ok {
+				if _, random := color.Value.(coatofarms.ListColor); !random {
 					unresolved++
 				}
 			}
@@ -249,7 +250,7 @@ func checkArms(t *testing.T, heraldry *Heraldry, textures map[string]bool, key s
 			picture("textured emblem", typed.Texture)
 
 		case *SubCoatOfArms:
-			if !heraldry.CoatOfArms.Has(typed.Parent) {
+			if !coats.CoatOfArms.Has(typed.Parent) {
 				t.Errorf("%s: sub coat of arms %s is not defined", key, typed.Parent)
 			}
 

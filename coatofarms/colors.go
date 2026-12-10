@@ -1,4 +1,4 @@
-package victoria3
+package coatofarms
 
 import (
 	"fmt"

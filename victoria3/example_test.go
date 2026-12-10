@@ -64,23 +64,23 @@ func ExampleResolveGroup() {
 // The coats of arms are read apart from the economy. The example mod repaints
 // the game's flag by injecting a colour into it, adds one of its own, and
 // replaces one of the game's emblem files.
-func ExampleLoadHeraldry() {
+func ExampleLoadCoatsOfArms() {
 	set := folders.Open([]folders.Source{
 		{Name: "Victoria 3", Path: "../testdata/game"},
 		{Path: "../testdata/mod"},
 	})
 
-	heraldry := victoria3.LoadHeraldry(set)
+	coats := victoria3.LoadCoatsOfArms(set)
 
-	fmt.Println(heraldry.CoatOfArms.Keys(), heraldry.Templates.Keys())
+	fmt.Println(coats.CoatOfArms.Keys(), coats.Templates.Keys())
 
-	arms, _ := heraldry.CoatOfArms.Get("EXA")
+	arms, _ := coats.CoatOfArms.Get("EXA")
 	fmt.Println(arms.Pattern.File, len(arms.Layers), "layer")
 
 	first, _ := arms.Colors.Get("color1")
 	fmt.Println("color1 is", first.Value.Describe(), "from", arms.Origins[len(arms.Origins)-1].Source)
 
-	red, _ := first.Resolve(heraldry.Colors, arms.Colors)
+	red, _ := first.Resolve(coats.Colors, arms.Colors)
 	fmt.Printf("which is %d %d %d\n", red.R, red.G, red.B)
 
 	emblem := arms.Layers[0].(*victoria3.ColoredEmblem)
@@ -88,7 +88,7 @@ func ExampleLoadHeraldry() {
 		fmt.Println(emblem.Texture.File, "at", placement.Position, "scaled", placement.Scale)
 	}
 
-	for _, texture := range heraldry.Textures {
+	for _, texture := range coats.Textures {
 		fmt.Println(texture.Kind, texture.Relative, "from", texture.Source)
 	}
 
