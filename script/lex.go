@@ -532,16 +532,19 @@ func isIdentifierPart(char byte) bool {
 }
 
 // IsKey reports whether text reads back as a key when written without quotes.
+//
+// It asks the lexer, so that it agrees with how a file is read: a key may
+// start with a digit where what follows makes it no number, as the keys of
+// Crusader Kings 3's characters do, 163112_halfdan_whiteshirt, and as dates
+// such as 1836.1.1 are read, while 42 or 0.5f stay numbers.
 func IsKey(text string) bool {
-	if text == "" || !isIdentifierStart(text[0]) {
+	if text == "" {
 		return false
 	}
 
-	for index := 1; index < len(text); index++ {
-		if !isIdentifierPart(text[index]) {
-			return false
-		}
-	}
+	lexer := newLexer(text)
+	tokens := lexer.tokenize()
 
-	return true
+	return len(tokens) == 2 && len(lexer.warnings) == 0 && lexer.base == 0 &&
+		tokens[0].kind == tokenIdentifier && tokens[0].text == text
 }

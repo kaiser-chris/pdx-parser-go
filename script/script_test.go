@@ -492,7 +492,9 @@ func TestWarningsReportPosition(t *testing.T) {
 func TestIsKey(t *testing.T) {
 	for text, want := range map[string]bool{
 		"pm_bakery": true, "INJECT:pm_bakery": true, "_x": true, "cu:north_german": true,
-		"": false, "1pm": false, "two words": false, "quote\"": false, "a{": false,
+		"163112_halfdan_whiteshirt": true, "1pm": true, "1836.1.1": true,
+		"": false, "42": false, "0.5": false, "0.3f": false, "two words": false, "quote\"": false, "a{": false,
+		"#comment": false, "@variable": false, " padded": false,
 	} {
 		if got := IsKey(text); got != want {
 			t.Errorf("IsKey(%q) = %v, want %v", text, got, want)
