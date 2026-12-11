@@ -6,12 +6,18 @@ FUZZTIME ?= 60s
 test:
 	go test ./...
 
-## gametest: also run the tests against a real installation, for example
-##   make gametest PDX_GAME_DIR="C:/Steam/steamapps/common/Victoria 3/game"
-## PDX_MOD_DIRS optionally adds mods on top, in load order, separated by ; on
-## Windows and : elsewhere.
+## gametest: also run the tests against every game installation that is set,
+## each by a variable of its own, for example
+##   make gametest PDX_VIC3_DIR="C:/Steam/steamapps/common/Victoria 3/game" \
+##     PDX_EU5_DIR="C:/Steam/steamapps/common/Europa Universalis V/game" \
+##     PDX_CK3_DIR="C:/Steam/steamapps/common/Crusader Kings III/game"
+## A game that is not set is not tested. PDX_VIC3_MOD_DIRS, PDX_EU5_MOD_DIRS
+## and PDX_CK3_MOD_DIRS optionally add mods on top of their game, in load
+## order, separated by ; on Windows and : elsewhere.
+export PDX_VIC3_DIR PDX_EU5_DIR PDX_CK3_DIR PDX_VIC3_MOD_DIRS PDX_EU5_MOD_DIRS PDX_CK3_MOD_DIRS
+
 gametest:
-	PDX_GAME_DIR="$(PDX_GAME_DIR)" PDX_MOD_DIRS="$(PDX_MOD_DIRS)" go test -count=1 -v ./...
+	go test -count=1 -v ./...
 
 ## fuzz: fuzz every parser for FUZZTIME each
 fuzz:

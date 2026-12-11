@@ -1,0 +1,17 @@
+# Modelled on Crusader Kings 3's gfx/portraits/cameras/portrait_cameras.txt,
+# which writes every node as a block by portrait group.
+camera_head = {
+	camera = {
+		position = cylindrical{ 150 3 0 }
+		position_node = {
+			default = camera_torso_look_at
+		}
+		look_at = { 0 3 0 }
+		look_at_node = {
+			default = bn_h_head_mid
+			elf = bn_elf_head_mid
+		}
+		fov = 20
+		camera_near_far = { 50 400 }
+	}
+}

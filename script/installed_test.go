@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/kaiser-chris/pdx-parser-go/internal/gamedir"
 )
 
 // economyFolders are the folders under common/ the tool reads. The installed
@@ -19,10 +21,11 @@ var economyFolders = []string{
 // TestParseInstalledGameFiles runs the parser over a real installation.
 //
 // The unit tests cover the grammar as it is meant to be; this one covers the
-// grammar as the game actually writes it. It is skipped unless PDX_GAME_DIR
-// points at the game folder (the one holding common/) or its parent.
+// grammar as the game actually writes it. It is skipped unless PDX_VIC3_DIR
+// names the game folder of Victoria 3, whose economy it reads.
 func TestParseInstalledGameFiles(t *testing.T) {
-	common := findCommon(t)
+	root, _ := gamedir.Dir(t, gamedir.Victoria3)
+	common := findCommon(t, root)
 
 	for _, folder := range economyFolders {
 		files := 0
@@ -66,52 +69,54 @@ func TestParseInstalledGameFiles(t *testing.T) {
 // than data does, which makes them a good test of the recovery. The test only
 // fails when a file yields nothing at all.
 func TestParseWholeCommonFolder(t *testing.T) {
-	common := findCommon(t)
+	gamedir.Each(t, func(t *testing.T, _ gamedir.Game, root string, _ []string) {
+		common := findCommon(t, root)
 
-	var (
-		files    int
-		warnings = map[string]int{}
-	)
+		var (
+			files    int
+			warnings = map[string]int{}
+		)
 
-	err := filepath.WalkDir(common, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.EqualFold(filepath.Ext(path), ".txt") {
-			return err
-		}
+		err := filepath.WalkDir(common, func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.EqualFold(filepath.Ext(path), ".txt") {
+				return err
+			}
 
-		data, err := os.ReadFile(path)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+
+			files++
+
+			document := Parse(string(data))
+			if len(document.Warnings) > 0 {
+				relative, _ := filepath.Rel(common, path)
+				warnings[relative] = len(document.Warnings)
+			}
+
+			if len(document.Fields) == 0 && len(strings.TrimSpace(strings.TrimPrefix(string(data), byteOrderMark))) > 0 && !onlyComments(string(data)) {
+				t.Errorf("%s: nothing could be read", path)
+			}
+
+			return nil
+		})
 		if err != nil {
-			return err
+			t.Fatalf("walk: %v", err)
 		}
 
-		files++
+		paths := make([]string, 0, len(warnings))
+		for path := range warnings {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
 
-		document := Parse(string(data))
-		if len(document.Warnings) > 0 {
-			relative, _ := filepath.Rel(common, path)
-			warnings[relative] = len(document.Warnings)
+		for _, path := range paths {
+			t.Logf("%s: %d warnings", path, warnings[path])
 		}
 
-		if len(document.Fields) == 0 && len(strings.TrimSpace(strings.TrimPrefix(string(data), byteOrderMark))) > 0 && !onlyComments(string(data)) {
-			t.Errorf("%s: nothing could be read", path)
-		}
-
-		return nil
+		t.Logf("parsed %d files, %d with warnings", files, len(warnings))
 	})
-	if err != nil {
-		t.Fatalf("walk: %v", err)
-	}
-
-	paths := make([]string, 0, len(warnings))
-	for path := range warnings {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
-
-	for _, path := range paths {
-		t.Logf("%s: %d warnings", path, warnings[path])
-	}
-
-	t.Logf("parsed %d files, %d with warnings", files, len(warnings))
 }
 
 func onlyComments(text string) bool {
@@ -125,18 +130,18 @@ func onlyComments(text string) bool {
 	return true
 }
 
-func findCommon(t *testing.T) string {
+// findCommon finds the common folder of a game folder, or of the game folder
+// within it. Europa Universalis 5 keeps the one of the game itself in its
+// in_game layer.
+func findCommon(t *testing.T, root string) string {
 	t.Helper()
 
-	root := os.Getenv("PDX_GAME_DIR")
-	if root == "" {
-		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
-	}
-
-	for _, candidate := range []string{root, filepath.Join(root, "common"), filepath.Join(root, "game", "common")} {
-		if filepath.Base(candidate) == "common" {
-			if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-				return candidate
+	for _, game := range []string{root, filepath.Join(root, "game")} {
+		for _, candidate := range []string{game, filepath.Join(game, "common"), filepath.Join(game, "in_game", "common")} {
+			if filepath.Base(candidate) == "common" {
+				if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+					return candidate
+				}
 			}
 		}
 	}

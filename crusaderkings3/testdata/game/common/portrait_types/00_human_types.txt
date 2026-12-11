@@ -1,0 +1,62 @@
+# Modelled on Crusader Kings 3's common/portrait_types/00_human_types.txt,
+# with a second type to choose between.
+human = {
+	colors = {
+		skin = "gfx/portraits/skin_palette.dds"
+		eye = "gfx/portraits/eye_palette.dds"
+		hair = "gfx/portraits/hair_palette.dds"
+	}
+	properties = {
+		skin = "gfx/portraits/skin_properties_palette.dds"
+		eye = "gfx/portraits/eye_properties_palette.dds"
+		hair = "gfx/portraits/hair_properties_palette.dds"
+	}
+
+	male = {
+		sex = male
+		minimum_age = 18
+		head = "head_basic_entity_male"
+		torso = "male_body_entity"
+	}
+
+	female = {
+		sex = female
+		minimum_age = 18
+		head = "head_basic_entity_female"
+		torso = "female_body_entity"
+	}
+
+	boy = {
+		sex = male
+		maximum_age = 18
+		head = "head_basic_entity_male"
+		torso = "boy_body_entity"
+	}
+
+	girl = {
+		sex = female
+		maximum_age = 18
+		head = "head_basic_entity_female"
+		torso = "girl_body_entity"
+	}
+
+	attach = {
+		what = head
+		where = torso
+
+		joint_attachment = {
+			parent_joint = "bn_sp_thoracic"
+			child_joint = "head_root"
+		}
+		joint_attachment = {
+			parent_joint = "bn_l_clavicle"
+			child_joint = "bn_h_l_clavicle"
+		}
+	}
+}
+
+elf = {
+	colors = { skin = "gfx/portraits/elf_skin_palette.dds" }
+	male = { sex = male head = "elf_head" torso = "elf_body" }
+	attach = { what = head where = torso }
+}

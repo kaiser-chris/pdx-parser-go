@@ -143,6 +143,28 @@ pdxmesh = {
 	}
 }
 
+// Victoria 3 gives some of its buildings their levels of detail by the
+// distance from the camera rather than by the share of the screen.
+func TestLevelsOfDetailByDistance(t *testing.T) {
+	assets, diagnostics := read(t, `pdxmesh = {
+	name = "mine_mesh"
+	file = "mine.mesh"
+	lod_distances = {
+		lod = { index = 1 distance = 50.0 }
+		lod = { index = 2 distance = 100.0 }
+	}
+}`)
+
+	expectClean(t, diagnostics)
+
+	mesh, _ := assets.Meshes.Get("mine_mesh")
+	want := []LODDistance{{Index: 1, Distance: 50}, {Index: 2, Distance: 100}}
+
+	if !slices.Equal(mesh.LODDistances, want) || mesh.LODs != nil {
+		t.Errorf("levels of detail = %+v and %+v, want %+v by distance alone", mesh.LODDistances, mesh.LODs, want)
+	}
+}
+
 func TestMeshDefaults(t *testing.T) {
 	assets, diagnostics := read(t, `pdxmesh = { name = "bare_mesh" file = "bare.mesh" }`)
 

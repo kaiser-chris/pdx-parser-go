@@ -41,8 +41,20 @@
 //
 // The format belongs to the Jomini engine rather than to any one game, so
 // this package knows nothing about a particular game. It is checked against
-// the shipped files of Victoria 3, which it reads without a field left
-// unread.
+// the shipped files of Victoria 3, Europa Universalis 5 and Crusader Kings 3.
+//
+// What one game writes that the others do not is still read here rather than
+// in the game's package, because each of those is a form of the engine's
+// format, which any game may take up, and not a definition of the game's
+// own: a game package would only hand it back to this one. Crusader Kings 3
+// gives an animation set a default for every sex it does not write and a
+// flag for its barbershop, dresses an animation with packs, sets and
+// triggered modifiers, picks several accessories at one weight, gives a
+// modifier a script value, and places a modifier group in the interface.
+// Europa Universalis 5 keeps the DNA of its characters in
+// common/persistent_dna rather than common/dna_data. How a portrait is put
+// together is the exception, laid out differently by each game, and so read
+// by each game's package; see package portrait.
 //
 // # Names
 //

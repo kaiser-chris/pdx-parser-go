@@ -1,0 +1,26 @@
+# Modelled on Crusader Kings 3's gfx/portraits/portrait_animations/animations.txt,
+# which writes the animations of every sex under default.
+idle = {
+	default = {
+		default = { head = "idle_entry" torso = "idle_entry" }
+
+		imprisoned = {
+			animation = { head = "misc_arrest" torso = "misc_arrest" }
+			portrait_modifier = {
+				animations_props = arrest_prop
+			}
+			portrait_modifier_pack = one_handed_sword
+			weight = {
+				base = 0
+				modifier = { add = 100 is_imprisoned = yes }
+			}
+		}
+	}
+}
+
+thinking_all = {
+	barbershop = no
+	default = {
+		default = { head = "emotion_thinking_entry" torso = "emotion_thinking_entry" }
+	}
+}

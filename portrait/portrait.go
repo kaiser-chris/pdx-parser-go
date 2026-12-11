@@ -1,7 +1,8 @@
 // Package portrait reads how the Jomini engine stages a portrait: the
 // environments that light it, in gfx/portraits/environments, the cameras
-// that look at it, in gfx/portraits/cameras, and the settings every
-// environment shares, gfx/portraits/jomini_environment.txt.
+// that look at it, in gfx/portraits/cameras, the settings every environment
+// shares, gfx/portraits/jomini_environment.txt, and the parts of how a
+// portrait is put together that every game has in common.
 //
 // An environment is a cubemap the portrait reflects, and a few lights:
 //
@@ -41,17 +42,144 @@
 // is a bone of the portrait's skeleton, such as bn_h_head_mid, which a place
 // is measured from where the file names one.
 //
-// The format belongs to the engine rather than to any one game, so this
-// package knows nothing about a particular game. As everywhere in this
-// module, reading never fails: problems are diagnostics.
+// # What is the engine's and what is a game's
+//
+// The environments, the cameras and the settings are the engine's files, and
+// the three games write them alike. Where one writes something the others do
+// not, it is a form the engine reads, which means the same in every game, and
+// this package reads it for all of them, as package asset does: a game that
+// does not write it loses nothing. Crusader Kings 3 writes a node as a block
+// of nodes by portrait group, look_at_node = { default = bn_h_head_mid }, an
+// environment's lights as the name of another environment whose lights it
+// borrows, lights = environment_standard, as every game can its shadow
+// camera, and gives its lights a node to stand at and its cubemaps a turn.
+//
+// How a portrait is put together is not written alike. Victoria 3 and Europa
+// Universalis 5 write it in gfx/portraits/portraitsettings.txt, under the
+// keys of their ages and sexes, and Crusader Kings 3 in the portrait types of
+// common/portrait_types, one of which a define makes the default. This
+// package holds what they have in common, Assembly, and reads the file the
+// first two write with LoadPortraitSettings; each game's package has its own
+// LoadAssembly, which is the usual way in:
+//
+//	assembly, diagnostics := crusaderkings3.LoadAssembly(set)
+//	head, _ := assembly.Attachment("head", assembly.RootEntity())
+//
+// As everywhere in this module, reading never fails: problems are
+// diagnostics.
 package portrait
 
 import (
 	"math"
+	"strconv"
 
 	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/script"
 )
+
+// Node is the bone of the portrait's skeleton a place is measured from, such
+// as bn_h_head_mid. Most files name one bone. Crusader Kings 3 writes a block
+// of them instead, by the portrait group of the character drawn, with the
+// bone of every other group under default:
+//
+//	look_at_node = { default = bn_h_head_mid }
+//
+// A node written as a name is its Default.
+type Node struct {
+	Default string
+
+	// Groups are the bones of the portrait groups the block names apart from
+	// default, by group.
+	Groups map[string]string
+}
+
+// For returns the bone a place is measured from for a portrait of a group:
+// the group's own, or the default.
+func (n Node) For(group string) string {
+	if bone, ok := n.Groups[group]; ok {
+		return bone
+	}
+
+	return n.Default
+}
+
+// Set reports whether the file names a bone.
+func (n Node) Set() bool {
+	return n.Default != "" || len(n.Groups) > 0
+}
+
+// keyDefault is the key a block of nodes writes the bone of every group
+// under.
+const keyDefault = "default"
+
+// node reads a node: a name, or a block of names by portrait group.
+func node(r *database.Reader, key string) Node {
+	index, ok := r.Last(key)
+	if !ok {
+		return Node{}
+	}
+
+	value := r.Fields()[index].Value
+
+	if name, ok := value.Str(); ok && !value.IsBlock() {
+		return Node{Default: name}
+	}
+
+	if !value.IsBlock() {
+		r.Warn(index, value, "%s should be a name or a block of names by portrait group, found %s; ignored", key, value.Describe())
+
+		return Node{}
+	}
+
+	child := r.Child(index, value, key)
+	result := Node{}
+
+	for at, field := range child.Fields() {
+		child.Known(field.Key)
+
+		name, ok := field.Value.Str()
+		if !ok || field.Value.IsBlock() {
+			child.Warn(at, field.Value, "the node of %s should be a name, found %s; ignored", field.Key, field.Value.Describe())
+
+			continue
+		}
+
+		if field.Key == keyDefault {
+			result.Default = name
+
+			continue
+		}
+
+		if result.Groups == nil {
+			result.Groups = map[string]string{}
+		}
+
+		result.Groups[field.Key] = name
+	}
+
+	child.Finish()
+
+	return result
+}
+
+// describeNumbers describes a value that should have been a number of
+// numbers: how many it has, when it is a block of numbers, so that a place
+// written with two numbers says so rather than calling itself a list.
+func describeNumbers(value script.Node) string {
+	numbers, ok := value.Numbers()
+	if !ok {
+		return value.Describe()
+	}
+
+	switch len(numbers) {
+	case 0:
+		return "no numbers"
+	case 1:
+		return "one number"
+	}
+
+	return strconv.Itoa(len(numbers)) + " numbers"
+}
 
 // Position is a place, as the files write it: cylindrical, as a radius around
 // the vertical, a height and an angle in degrees, or cartesian, as x, y and
@@ -114,7 +242,7 @@ func position(r *database.Reader, key string) (Position, bool) {
 
 	numbers, ok := value.Numbers()
 	if !ok || len(numbers) != 3 {
-		r.Warn(index, value, "%s should be three numbers, found %s; ignored", key, value.Describe())
+		r.Warn(index, value, "%s should be three numbers, found %s; ignored", key, describeNumbers(value))
 
 		return Position{}, false
 	}
@@ -133,7 +261,7 @@ func vector(r *database.Reader, key string) [3]float64 {
 
 	numbers, ok := value.Numbers()
 	if !ok || len(numbers) != 3 {
-		r.Warn(index, value, "%s should be three numbers, found %s; ignored", key, value.Describe())
+		r.Warn(index, value, "%s should be three numbers, found %s; ignored", key, describeNumbers(value))
 
 		return [3]float64{}
 	}
@@ -152,7 +280,7 @@ func pair(r *database.Reader, key string) ([2]float64, bool) {
 
 	numbers, ok := value.Numbers()
 	if !ok || len(numbers) != 2 {
-		r.Warn(index, value, "%s should be two numbers, found %s; ignored", key, value.Describe())
+		r.Warn(index, value, "%s should be two numbers, found %s; ignored", key, describeNumbers(value))
 
 		return [2]float64{}, false
 	}
@@ -187,7 +315,7 @@ func color(r *database.Reader, key string) (Color, bool) {
 
 	numbers, ok := value.Numbers()
 	if !ok || len(numbers) != 3 {
-		r.Warn(index, value, "%s should be three numbers, found %s; ignored", key, value.Describe())
+		r.Warn(index, value, "%s should be three numbers, found %s; ignored", key, describeNumbers(value))
 
 		return Color{}, false
 	}

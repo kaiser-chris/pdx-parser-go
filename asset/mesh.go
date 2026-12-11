@@ -69,6 +69,11 @@ type Mesh struct {
 	// LODs are the levels of detail, by the share of the screen below which
 	// each takes over.
 	LODs []LOD
+
+	// LODDistances are the levels of detail by the distance from the camera
+	// beyond which each takes over, which Victoria 3 writes for some of its
+	// buildings in place of shares of the screen.
+	LODDistances []LODDistance
 }
 
 // Animation is an animation file a mesh can play.
@@ -105,6 +110,15 @@ type LOD struct {
 	// is drawn. The files write inf for a level that is always drawn, which
 	// is read as positive infinity.
 	Percent float64
+}
+
+// LODDistance is one level of detail of a mesh, by distance.
+type LODDistance struct {
+	// Index is the level: 1 is the first simplified version of the mesh.
+	Index int
+
+	// Distance is how far from the camera this level takes over.
+	Distance float64
 }
 
 // MeshSettings say how one part of a mesh is drawn. The engine matches them to
@@ -175,6 +189,8 @@ const (
 	keyAdditiveAnimation = "additive_animation"
 	keyBlendShape        = "blend_shape"
 	keyLODPercentages    = "lod_percentages"
+	keyLODDistances      = "lod_distances"
+	keyDistance          = "distance"
 	keyLOD               = "lod"
 	keyIndex             = "index"
 	keyPercent           = "percent"
@@ -234,6 +250,10 @@ func decodeMesh(r *database.Reader) *Mesh {
 
 	for _, block := range r.Blocks(keyLODPercentages) {
 		mesh.LODs = append(mesh.LODs, lods(r.Child(block.Index, block.Value, keyLODPercentages))...)
+	}
+
+	for _, block := range r.Blocks(keyLODDistances) {
+		mesh.LODDistances = append(mesh.LODDistances, lodDistances(r.Child(block.Index, block.Value, keyLODDistances))...)
 	}
 
 	return mesh
@@ -315,6 +335,21 @@ func lods(r *database.Reader) []LOD {
 
 		child.Finish()
 		found = append(found, lod)
+	}
+
+	return found
+}
+
+// lodDistances reads the levels of detail of a lod_distances block.
+func lodDistances(r *database.Reader) []LODDistance {
+	defer r.Finish()
+
+	var found []LODDistance
+
+	for _, block := range r.Blocks(keyLOD) {
+		child := r.Child(block.Index, block.Value, keyLOD)
+		found = append(found, LODDistance{Index: integer(child, keyIndex, 0), Distance: child.NumberOr(keyDistance, 0)})
+		child.Finish()
 	}
 
 	return found

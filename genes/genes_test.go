@@ -1218,11 +1218,11 @@ func TestAccessoryPicks(t *testing.T) {
 		within Range
 		want   []Picked
 	}{
-		{Range{0, 1}, []Picked{{Choice{1, "a"}, Range{0, 0.25}}, {Choice{1, "b"}, Range{0.25, 0.5}}, {Choice{2, "c"}, Range{0.5, 1}}}},
-		{Range{0.3, 0.6}, []Picked{{Choice{1, "b"}, Range{0.3, 0.5}}, {Choice{2, "c"}, Range{0.5, 0.6}}}},
-		{Range{0.5, 0.5}, []Picked{{Choice{2, "c"}, Range{0.5, 0.5}}}},
-		{Range{1, 1}, []Picked{{Choice{2, "c"}, Range{1, 1}}}},
-		{Range{0.6, 0.3}, []Picked{{Choice{1, "b"}, Range{0.3, 0.5}}, {Choice{2, "c"}, Range{0.5, 0.6}}}},
+		{Range{0, 1}, []Picked{{Choice{Weight: 1, Accessory: "a"}, Range{0, 0.25}}, {Choice{Weight: 1, Accessory: "b"}, Range{0.25, 0.5}}, {Choice{Weight: 2, Accessory: "c"}, Range{0.5, 1}}}},
+		{Range{0.3, 0.6}, []Picked{{Choice{Weight: 1, Accessory: "b"}, Range{0.3, 0.5}}, {Choice{Weight: 2, Accessory: "c"}, Range{0.5, 0.6}}}},
+		{Range{0.5, 0.5}, []Picked{{Choice{Weight: 2, Accessory: "c"}, Range{0.5, 0.5}}}},
+		{Range{1, 1}, []Picked{{Choice{Weight: 2, Accessory: "c"}, Range{1, 1}}}},
+		{Range{0.6, 0.3}, []Picked{{Choice{Weight: 1, Accessory: "b"}, Range{0.3, 0.5}}, {Choice{Weight: 2, Accessory: "c"}, Range{0.5, 0.6}}}},
 	} {
 		got := accessories.Picks(test.within)
 		if !slices.Equal(got, test.want) {

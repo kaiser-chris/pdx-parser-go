@@ -1,7 +1,6 @@
 package victoria3
 
 import (
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -11,32 +10,16 @@ import (
 	"github.com/kaiser-chris/pdx-parser-go/coatofarms"
 	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/folders"
+	"github.com/kaiser-chris/pdx-parser-go/internal/gametest"
 	"github.com/kaiser-chris/pdx-parser-go/report"
 )
 
-// installedSources returns the game and mods named by PDX_GAME_DIR and
-// PDX_MOD_DIRS, or skips the test when there is no game to read.
-//
-// PDX_GAME_DIR is the game folder, the one holding common/, or its parent.
-// PDX_MOD_DIRS optionally lists mod folders in load order, separated by the
-// system's path list separator (; on Windows).
+// installedSources returns Victoria 3 and its mods, named by PDX_VIC3_DIR and
+// PDX_VIC3_MOD_DIRS, or skips the test when the game is not set.
 func installedSources(t *testing.T) []folders.Source {
 	t.Helper()
 
-	game := os.Getenv("PDX_GAME_DIR")
-	if game == "" {
-		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
-	}
-
-	sources := []folders.Source{{Name: "Victoria 3", Path: game}}
-
-	for _, mod := range filepath.SplitList(os.Getenv("PDX_MOD_DIRS")) {
-		if mod != "" {
-			sources = append(sources, folders.Source{Path: mod})
-		}
-	}
-
-	return sources
+	return gametest.Sources(t, gametest.Victoria3)
 }
 
 // TestLoadInstalledGame loads a real installation and checks it against what

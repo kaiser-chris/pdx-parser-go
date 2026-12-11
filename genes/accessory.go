@@ -2,6 +2,7 @@ package genes
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/script"
@@ -96,6 +97,22 @@ type Choice struct {
 	// Accessory is the name of the portrait accessory. The shipped files
 	// write empty for none.
 	Accessory string
+
+	// With are the accessories drawn together with Accessory, for a weight
+	// that names several, as Crusader Kings 3 draws a hood with a coat:
+	//
+	//	2 = { m_clothes_khanty_com_01 m_clothes_khanty_com_01_hood }
+	//
+	// They are written apart by spaces, as in the file, rather than kept in
+	// a list, so that a choice can still be compared with ==. Accessories
+	// lists them all.
+	With string
+}
+
+// Accessories returns every accessory the choice draws: Accessory, and those
+// drawn with it.
+func (c Choice) Accessories() []string {
+	return append([]string{c.Accessory}, strings.Fields(c.With)...)
 }
 
 // Pick returns the accessory a strength from 0 to 1 picks: the weights are
@@ -239,6 +256,16 @@ func decodeAccessories(r *database.Reader) Accessories {
 		name, ok := field.Value.Str()
 		if !ok && field.Value.Kind == script.KindNumber {
 			name, ok = field.Value.Text, true
+		}
+
+		// A weight can name several accessories, drawn together, as a list
+		// of names. The engine reads accessory templates the same for every
+		// game, so this is read for all of them, though only Crusader Kings 3
+		// writes it.
+		if names, listed := field.Value.Strings(); listed && len(names) > 0 {
+			accessories.Choices = append(accessories.Choices, Choice{Weight: weight, Accessory: names[0], With: strings.Join(names[1:], " ")})
+
+			continue
 		}
 
 		if !ok {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kaiser-chris/pdx-parser-go/folders"
+	"github.com/kaiser-chris/pdx-parser-go/internal/gametest"
 	"github.com/kaiser-chris/pdx-parser-go/report"
 )
 
@@ -204,18 +205,7 @@ func TestLanguages(t *testing.T) {
 // game's own files must load without a single warning, and a few texts are
 // checked against the files by hand.
 func TestLoadInstalledGame(t *testing.T) {
-	game := os.Getenv("PDX_GAME_DIR")
-	if game == "" {
-		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
-	}
-
-	sources := []folders.Source{{Name: "Victoria 3", Path: game}}
-
-	for _, mod := range filepath.SplitList(os.Getenv("PDX_MOD_DIRS")) {
-		if mod != "" {
-			sources = append(sources, folders.Source{Path: mod})
-		}
-	}
+	sources := gametest.Sources(t, gametest.Victoria3)
 
 	set := folders.Open(sources)
 	languages := Languages(set)

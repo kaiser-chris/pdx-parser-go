@@ -21,13 +21,20 @@ const kindEnvironment = "portrait environment"
 type Environment struct {
 	database.Definition
 
-	// Cubemap is the path of the cubemap below the folders' root, and
-	// CubemapIntensity how bright it lights the portrait.
+	// Cubemap is the path of the cubemap below the folders' root,
+	// CubemapIntensity how bright it lights the portrait, and
+	// CubemapYRotation how far it is turned about the vertical, in degrees,
+	// when the file says.
 	Cubemap          string
 	CubemapIntensity database.Opt[float64]
+	CubemapYRotation database.Opt[float64]
 
-	// Lights are the lights, in the order of their numbers.
-	Lights []Light
+	// Lights are the lights, in the order of their numbers. An environment
+	// can name another instead, lights = environment_standard, whose lights
+	// it is lit by, as Crusader Kings 3 writes many: LightsOf is that name,
+	// and the loaders give it the other's lights.
+	Lights   []Light
+	LightsOf string
 
 	// ShadowCamera is where the shadows are cast from, when the file says.
 	// An environment can name another instead, shadow_camera = full_torso,
@@ -58,13 +65,15 @@ type Light struct {
 	// Color is the light's colour, as bright as the light is.
 	Color Color
 
-	// Position is where a spot or point light stands, measured from the
-	// game's origin, the portrait's feet. LookAt is the point a spot or
-	// directional light points at, measured from LookAtNode, a bone of the
-	// portrait, where the file names one.
-	Position   Position
-	LookAt     [3]float64
-	LookAtNode string
+	// Position is where a spot or point light stands, measured from
+	// PositionNode, a bone of the portrait, where the file names one, and
+	// otherwise from the game's origin, the portrait's feet. LookAt is the
+	// point a spot or directional light points at, measured from LookAtNode
+	// the same way.
+	Position     Position
+	PositionNode Node
+	LookAt       [3]float64
+	LookAtNode   Node
 
 	// Radius is how far a spot or point light reaches, and Falloff over how
 	// much of that its light fades to nothing at the end.
@@ -80,6 +89,7 @@ type Light struct {
 const (
 	keyCubemap          = "cubemap"
 	keyCubemapIntensity = "cubemap_intensity"
+	keyCubemapYRotation = "cubemap_y_rotation"
 	keyLights           = "lights"
 	keyShadowCamera     = "shadow_camera"
 	keyType             = "type"
@@ -106,13 +116,13 @@ func LoadEnvironments(set *folders.Set) (database.Table[Environment], report.Dia
 	table := database.Decode(store, collector, func(r *database.Reader, _ *database.Definition) *Environment {
 		return decodeEnvironment(r)
 	})
-	borrowShadowCameras(table, collector)
+	borrow(table, collector)
 
 	return table, collector.Diagnostics
 }
 
 // ReadEnvironments reads the environments of one file that has already been
-// parsed.
+// parsed. An environment can only borrow from another of the same file.
 func ReadEnvironments(document *script.Document, file folders.File, collector *report.Collector) database.Table[Environment] {
 	store := database.NewStore(kindEnvironment)
 	store.AddDocument(document, file, collector)
@@ -120,31 +130,65 @@ func ReadEnvironments(document *script.Document, file folders.File, collector *r
 	table := database.Decode(store, collector, func(r *database.Reader, _ *database.Definition) *Environment {
 		return decodeEnvironment(r)
 	})
-	borrowShadowCameras(table, collector)
+	borrow(table, collector)
 
 	return table
 }
 
-// borrowShadowCameras gives each environment that names another for its
-// shadow camera the other's. One that names an environment that is not
-// there, or that has no shadow camera of its own, is reported and casts no
-// shadows.
-func borrowShadowCameras(table database.Table[Environment], collector *report.Collector) {
-	for key, environment := range table.All() {
-		if environment.ShadowCameraOf == "" {
-			continue
-		}
-
-		other, ok := table.Get(environment.ShadowCameraOf)
-		if ok && other.ShadowCamera.Set {
-			environment.ShadowCamera = other.ShadowCamera
-
-			continue
-		}
-
+// borrow gives each environment that names another for its lights or its
+// shadow camera the other's, once every file has been read so that a mod's
+// change to the other applies. The other can itself borrow them, and the
+// chain is followed to an environment that has its own. One whose chain
+// leads to an environment that is not there, or round in a loop, is reported
+// and has no lights, or casts no shadows.
+func borrow(table database.Table[Environment], collector *report.Collector) {
+	warn := func(environment *Environment, key, format string, args ...any) {
 		origin := environment.Origin()
-		collector.Addf(report.SeverityWarning, origin.Source, origin.Path, 0, 0, kindEnvironment+" "+key, "casts its shadows from those of %s, which has no shadow camera of its own; it casts none", environment.ShadowCameraOf)
+		collector.Addf(report.SeverityWarning, origin.Source, origin.Path, 0, 0, kindEnvironment+" "+key, format, args...)
 	}
+
+	for key, environment := range table.All() {
+		if environment.LightsOf != "" {
+			lender, ok := lenderOf(table, environment.LightsOf, func(other *Environment) string { return other.LightsOf }, func(other *Environment) bool { return len(other.Lights) > 0 })
+			if ok {
+				environment.Lights = lender.Lights
+			} else {
+				warn(environment, key, "is lit by the lights of %s, which has none of its own; it has none", environment.LightsOf)
+			}
+		}
+
+		if environment.ShadowCameraOf != "" {
+			lender, ok := lenderOf(table, environment.ShadowCameraOf, func(other *Environment) string { return other.ShadowCameraOf }, func(other *Environment) bool { return other.ShadowCamera.Set })
+			if ok {
+				environment.ShadowCamera = lender.ShadowCamera
+			} else {
+				warn(environment, key, "casts its shadows from those of %s, which has no shadow camera of its own; it casts none", environment.ShadowCameraOf)
+			}
+		}
+	}
+}
+
+// lenderOf follows a chain of environments that each borrow from the next,
+// by the name of next, from the one named to the first that has what is
+// borrowed of its own. A chain without loops is no longer than there are
+// environments.
+func lenderOf(table database.Table[Environment], name string, next func(*Environment) string, has func(*Environment) bool) (*Environment, bool) {
+	for range table.Len() {
+		other, ok := table.Get(name)
+		if !ok {
+			return nil, false
+		}
+
+		if has(other) {
+			return other, true
+		}
+
+		if name = next(other); name == "" {
+			return nil, false
+		}
+	}
+
+	return nil, false
 }
 
 // decodeEnvironment reads one environment.
@@ -152,12 +196,29 @@ func decodeEnvironment(r *database.Reader) *Environment {
 	environment := &Environment{
 		Cubemap:          r.Text(keyCubemap),
 		CubemapIntensity: r.Number(keyCubemapIntensity),
+		CubemapYRotation: r.Number(keyCubemapYRotation),
 	}
 
-	for _, block := range r.Blocks(keyLights) {
-		lights := r.Child(block.Index, block.Value, keyLights)
+	borrowedAt := -1
 
-		for index, field := range block.Value.Fields {
+	for _, index := range r.Indices(keyLights) {
+		value := r.Fields()[index].Value
+
+		if name, ok := value.Str(); ok && !value.IsBlock() {
+			environment.LightsOf, borrowedAt = name, index
+
+			continue
+		}
+
+		if !value.IsBlock() {
+			r.Warn(index, value, "%s should be a block or the name of an environment, found %s; ignored", keyLights, value.Describe())
+
+			continue
+		}
+
+		lights := r.Child(index, value, keyLights)
+
+		for at, field := range value.Fields {
 			number, err := strconv.Atoi(field.Key)
 			if err != nil {
 				// Left for Finish to report as unknown.
@@ -167,17 +228,24 @@ func decodeEnvironment(r *database.Reader) *Environment {
 			lights.Known(field.Key)
 
 			if !field.Value.IsBlock() {
-				lights.Warn(index, field.Value, "light %d should be a block, found %s; ignored", number, field.Value.Describe())
+				lights.Warn(at, field.Value, "light %d should be a block, found %s; ignored", number, field.Value.Describe())
 
 				continue
 			}
 
-			child := lights.Child(index, field.Value, "light "+field.Key)
+			child := lights.Child(at, field.Value, "light "+field.Key)
 			environment.Lights = append(environment.Lights, decodeLight(child, number))
 			child.Finish()
 		}
 
 		lights.Finish()
+	}
+
+	// The game takes either the lights written or those borrowed, and which
+	// is not known, so the environment keeps its own and says so.
+	if environment.LightsOf != "" && len(environment.Lights) > 0 {
+		r.Warn(borrowedAt, r.Fields()[borrowedAt].Value, "%s names %s, whose lights it borrows, beside lights of its own; it keeps its own", keyLights, environment.LightsOf)
+		environment.LightsOf = ""
 	}
 
 	if index, ok := r.Last(keyShadowCamera); ok {
@@ -204,8 +272,9 @@ func decodeLight(r *database.Reader, number int) Light {
 		Number:           number,
 		Type:             r.Text(keyType),
 		AffectedByShadow: r.FlagOr(keyAffectedByShadow, false),
+		PositionNode:     node(r, keyPositionNode),
 		LookAt:           vector(r, keyLookAt),
-		LookAtNode:       r.Text(keyLookAtNode),
+		LookAtNode:       node(r, keyLookAtNode),
 		Radius:           r.NumberOr(keyRadius, 0),
 		Falloff:          r.NumberOr(keyFalloff, 0),
 		OuterConeAngle:   r.NumberOr(keyOuterConeAngle, 0),

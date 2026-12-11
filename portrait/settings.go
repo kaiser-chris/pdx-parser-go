@@ -43,6 +43,11 @@ type Settings struct {
 	// ValueScale scale the rest of it.
 	HueOffset database.Opt[float64]
 
+	// Contrast is how far the brightness of the picture is spread from
+	// Pivot, the brightness it is spread about, when the file says, as
+	// Crusader Kings 3's does.
+	Contrast, Pivot database.Opt[float64]
+
 	// Bloom is the glow the brightest parts of the picture shed over it, when
 	// the file says.
 	Bloom database.Opt[Bloom]
@@ -74,9 +79,15 @@ type SSAO struct {
 // Bloom is the glow the engine lays over a picture: a blurred copy of it,
 // of the parts brighter than the threshold, the steeper the more sharply,
 // blended in by the strength.
+//
+// Crusader Kings 3 writes it in the words of an older engine: how wide the
+// copy is blurred, Width, and how strongly it is blended in, Scale, beside
+// the threshold, which it calls bright_threshold. Those it does not write
+// are 0.
 type Bloom struct {
 	Enabled                        bool
 	Strength, Steepness, Threshold float64
+	Width, Scale                   float64
 }
 
 // Tonemap is the filmic curve of John Hable, which the engine turns the light
@@ -113,6 +124,11 @@ const (
 	keyBloomStrength        = "bloom_strength"
 	keyBloomSteepness       = "bloom_steepness"
 	keyBloomThreshold       = "bloom_threshold"
+	keyBrightThreshold      = "bright_threshold"
+	keyBloomWidth           = "bloom_width"
+	keyBloomScale           = "bloom_scale"
+	keyContrast             = "contrast"
+	keyPivot                = "pivot"
 )
 
 // LoadSettings reads the settings of a set of folders: the last of them that
@@ -159,14 +175,18 @@ func ReadSettings(document *script.Document, file folders.File, collector *repor
 		ExposureFunction:     r.Text(keyExposureFunction),
 		Exposure:             r.Number(keyExposure),
 		HueOffset:            r.Number(keyHueOffset),
+		Contrast:             r.Number(keyContrast),
+		Pivot:                r.Number(keyPivot),
 	}
 
-	if r.Has(keyBloomEnabled) || r.Has(keyBloomStrength) {
+	if r.Has(keyBloomEnabled) || r.Has(keyBloomStrength) || r.Has(keyBloomScale) {
 		settings.Bloom = database.Some(Bloom{
 			Enabled:   r.FlagOr(keyBloomEnabled, false),
 			Strength:  r.NumberOr(keyBloomStrength, 0),
 			Steepness: r.NumberOr(keyBloomSteepness, 0),
-			Threshold: r.NumberOr(keyBloomThreshold, 0),
+			Threshold: r.NumberOr(keyBloomThreshold, r.NumberOr(keyBrightThreshold, 0)),
+			Width:     r.NumberOr(keyBloomWidth, 0),
+			Scale:     r.NumberOr(keyBloomScale, 0),
 		})
 	}
 

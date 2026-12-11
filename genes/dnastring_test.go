@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/kaiser-chris/pdx-parser-go/folders"
+	"github.com/kaiser-chris/pdx-parser-go/internal/gametest"
 	"github.com/kaiser-chris/pdx-parser-go/report"
 	"github.com/kaiser-chris/pdx-parser-go/script"
 )
@@ -210,64 +211,72 @@ func TestWritePersistentDNA(t *testing.T) {
 // genes are reads as the genes of the file, unless they were changed by hand
 // since, and every string is written back as it was.
 func TestInstalledDNAStrings(t *testing.T) {
-	sources := installedSources(t)
-	set := folders.Open(sources)
-	genes := Load(set)
-	files, _ := set.Files(FolderDNA)
+	gametest.Each(t, func(t *testing.T, _ gametest.Game, sources []folders.Source) {
+		set := folders.Open(sources)
+		genes := Load(set)
+		files, _ := set.Files(FolderDNA)
 
-	var read, current, same int
+		var read, current, same int
 
-	for _, file := range files {
-		text, err := os.ReadFile(file.Path)
-		if err != nil {
-			t.Fatal(err)
+		for _, file := range files {
+			text, err := os.ReadFile(file.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			first, _, _ := strings.Cut(strings.TrimPrefix(string(text), string(rune(0xFEFF))), "\n")
+
+			comment, ok := strings.CutPrefix(strings.TrimSpace(first), "#")
+			if !ok {
+				continue
+			}
+
+			data, err := decodeBase64(comment)
+			if err != nil || len(data) < bytesPerGene*genes.ColorGenes.Len() {
+				continue
+			}
+
+			read++
+
+			// A string of other genes, or of a template its gene does not have,
+			// is not read as it was meant, and so is not written back as it was.
+			dna, diagnostics := genes.ReadString(comment)
+			if len(diagnostics) > 0 {
+				continue
+			}
+
+			current++
+
+			if written, _ := genes.WriteString(dna); written != strings.TrimSpace(comment) {
+				t.Errorf("%s: written back as\n%s\nwas\n%s", file.Relative, written, comment)
+			}
+
+			table := ReadDNA(script.Parse(string(text)), file, &report.Collector{})
+			keys := table.Keys()
+
+			if len(keys) != 1 {
+				continue
+			}
+
+			given, _ := table.Get(keys[0])
+			if sameGenes(dna, given) {
+				same++
+			}
 		}
 
-		first, _, _ := strings.Cut(strings.TrimPrefix(string(text), string(rune(0xFEFF))), "\n")
+		t.Logf("%d DNA strings, %d of the genes there are, %d of them the genes of their file", read, current, same)
 
-		comment, ok := strings.CutPrefix(strings.TrimSpace(first), "#")
-		if !ok {
-			continue
+		// Victoria 3's files give them, of the genes it has. Europa Universalis
+		// 5's give none, and Crusader Kings 3's a few of genes it has since
+		// changed.
+		if current == 0 {
+			t.Skipf("none of the game's %d DNA strings are of the genes it has", read)
 		}
 
-		data, err := decodeBase64(comment)
-		if err != nil || len(data) < bytesPerGene*genes.ColorGenes.Len() {
-			continue
+		if current == 0 || same < current*9/10 {
+			t.Errorf("%d of %d DNA strings read as the genes of their file", same, current)
 		}
-
-		read++
-
-		// A string of other genes, or of a template its gene does not have,
-		// is not read as it was meant, and so is not written back as it was.
-		dna, diagnostics := genes.ReadString(comment)
-		if len(diagnostics) > 0 {
-			continue
-		}
-
-		current++
-
-		if written, _ := genes.WriteString(dna); written != strings.TrimSpace(comment) {
-			t.Errorf("%s: written back as\n%s\nwas\n%s", file.Relative, written, comment)
-		}
-
-		table := ReadDNA(script.Parse(string(text)), file, &report.Collector{})
-		keys := table.Keys()
-
-		if len(keys) != 1 {
-			continue
-		}
-
-		given, _ := table.Get(keys[0])
-		if sameGenes(dna, given) {
-			same++
-		}
-	}
-
-	t.Logf("%d DNA strings, %d of the genes there are, %d of them the genes of their file", read, current, same)
-
-	if current == 0 || same < current*9/10 {
-		t.Errorf("%d of %d DNA strings read as the genes of their file", same, current)
-	}
+	})
 }
 
 // sameGenes reports whether every gene of a DNA read from a string is given

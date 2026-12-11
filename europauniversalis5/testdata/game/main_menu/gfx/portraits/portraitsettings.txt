@@ -1,0 +1,34 @@
+# Modelled on Europa Universalis 5's main_menu/gfx/portraits/portraitsettings.txt:
+# a boy has a body of his own, the head is attached at the base of the neck,
+# and the palettes hold sRGB colours.
+enable_posteffects = yes
+male = {
+	head = "male_head_entity"
+	torso = "male_body_entity"
+}
+female = {
+	head = "female_head_entity"
+	torso = "female_body_entity"
+}
+boy = {
+	head = "male_head_entity"
+	torso = "boy_body_entity"
+}
+girl = {
+	head = "female_head_entity"
+	torso = "girl_body_entity"
+}
+infant = {
+	head = "infant_head_base_entity"
+	torso = "infant_body_entity"
+}
+attach = {
+ 	what = head
+ 	where = torso
+ 	joint_attachment = {
+ 		parent_joint = "bn_neck_base"
+ 		child_joint = "head_root"
+ 	}
+}
+root = torso	# the root entity that should be rendered
+srgb_color_palettes				 = yes

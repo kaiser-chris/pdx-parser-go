@@ -58,6 +58,11 @@ type ModifierGroup struct {
 	Priority database.Opt[float64]
 	Gruesome database.Opt[bool]
 
+	// InterfacePosition is where the group stands among those a player picks
+	// from in the game's own interface, such as Crusader Kings 3's barber,
+	// when the file says.
+	InterfacePosition database.Opt[float64]
+
 	// Modifiers are the modifiers of the group, in the order written. Their
 	// weights are not read: they depend on the character the game draws.
 	Modifiers []PortraitModifier
@@ -149,6 +154,16 @@ type GeneModifier struct {
 	Value database.Opt[float64]
 	Range database.Opt[Range]
 
+	// ValueScript is where the value is written, from its key to its closing
+	// brace, when it is a script value the game works out for the character
+	// it draws rather than a number, as Crusader Kings 3 writes some:
+	//
+	//	value = { if = { limit = { exists = root } value = 1 } }
+	//
+	// The package does not work it out, as it does not a weight, and keeps it
+	// to be shown or written back as it is.
+	ValueScript database.Opt[database.Span]
+
 	// X and Y are where a colour gene modifier puts the colour in its
 	// palette, or how far it moves it, from 0 to 1.
 	X, Y database.Opt[float64]
@@ -161,7 +176,7 @@ type GeneModifier struct {
 
 // Strength is the strength the modifier gives the gene, from 0 to 1, as a
 // portrait drawn without chance takes it: the value, or the middle of the
-// range, or 0 when the file gives neither.
+// range, or 0 when the file gives neither or a script value.
 func (m GeneModifier) Strength() float64 {
 	if m.Value.Set {
 		return m.Value.Value
@@ -191,6 +206,7 @@ const (
 	keyGene              = "gene"
 	keyMorph             = "morph"
 	keyAccessory         = "accessory"
+	keyInterfacePosition = "interface_position"
 )
 
 // LoadModifiers reads the groups of portrait modifiers of a set of folders,
@@ -229,11 +245,12 @@ func decodeModifierGroup(r *database.Reader) *ModifierGroup {
 		Fallback:          r.Text(keyFallback),
 		Priority:          r.Number(keyPriority),
 		Gruesome:          r.Flag(keyGruesome),
+		InterfacePosition: r.Number(keyInterfacePosition),
 	}
 
 	for index, field := range r.Fields() {
 		switch field.Key {
-		case keyUsage, keySelectionBehavior, keyFallback, keyPriority, keyGruesome:
+		case keyUsage, keySelectionBehavior, keyFallback, keyPriority, keyGruesome, keyInterfacePosition:
 			continue
 		}
 
@@ -317,7 +334,14 @@ func decodeGeneModifier(r *database.Reader, kind string) GeneModifier {
 		Gene:     r.Text(keyGene),
 		Template: r.Text(keyTemplate),
 		Type:     r.Text(keyType),
-		Value:    r.Number(keyValue),
+	}
+
+	// A script value is the engine's, which every game can write where a
+	// number goes, so it is kept here for all of them.
+	if at, ok := r.Last(keyValue); ok && r.Fields()[at].Value.IsBlock() {
+		modifier.ValueScript = database.Some(r.Span(at))
+	} else {
+		modifier.Value = r.Number(keyValue)
 	}
 
 	switch kind {

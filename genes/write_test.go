@@ -1,13 +1,13 @@
 package genes
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/folders"
+	"github.com/kaiser-chris/pdx-parser-go/internal/gametest"
 	"github.com/kaiser-chris/pdx-parser-go/report"
 	"github.com/kaiser-chris/pdx-parser-go/script"
 )
@@ -91,37 +91,34 @@ func TestWriteDNA(t *testing.T) {
 // Every DNA of an installed game, written again, is read back as the genes it
 // had.
 func TestWriteInstalledDNA(t *testing.T) {
-	game := os.Getenv("PDX_GAME_DIR")
-	if game == "" {
-		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
-	}
+	gametest.Each(t, func(t *testing.T, _ gametest.Game, sources []folders.Source) {
+		table, _ := LoadDNA(folders.Open(sources))
 
-	table, _ := LoadDNA(folders.Open([]folders.Source{{Name: "game", Path: game}}))
+		count := 0
 
-	count := 0
-
-	for _, dna := range table.All() {
-		if dna.String != "" || len(dna.Genes) == 0 {
-			continue
-		}
-
-		read := readBack(t, WriteDNA(dna.Key, dna, "\n"), dna.Key)
-		if !slices.Equal(read.Genes, dna.Genes) || read.Enabled != dna.Enabled || read.Priority != dna.Priority || !slices.Equal(read.Tags, dna.Tags) {
-			for index := range min(len(read.Genes), len(dna.Genes)) {
-				if read.Genes[index] != dna.Genes[index] {
-					t.Errorf("%s: %+v read back as %+v", dna.Key, dna.Genes[index], read.Genes[index])
-
-					break
-				}
+		for _, dna := range table.All() {
+			if dna.String != "" || len(dna.Genes) == 0 {
+				continue
 			}
 
-			t.Errorf("%s read back differently: %d genes, %d read, enabled %v %v", dna.Key, len(dna.Genes), len(read.Genes), dna.Enabled, read.Enabled)
+			read := readBack(t, WriteDNA(dna.Key, dna, "\n"), dna.Key)
+			if !slices.Equal(read.Genes, dna.Genes) || read.Enabled != dna.Enabled || read.Priority != dna.Priority || !slices.Equal(read.Tags, dna.Tags) {
+				for index := range min(len(read.Genes), len(dna.Genes)) {
+					if read.Genes[index] != dna.Genes[index] {
+						t.Errorf("%s: %+v read back as %+v", dna.Key, dna.Genes[index], read.Genes[index])
+
+						break
+					}
+				}
+
+				t.Errorf("%s read back differently: %d genes, %d read, enabled %v %v", dna.Key, len(dna.Genes), len(read.Genes), dna.Enabled, read.Enabled)
+			}
+
+			count++
 		}
 
-		count++
-	}
-
-	t.Logf("%d DNA written and read back", count)
+		t.Logf("%d DNA written and read back", count)
+	})
 }
 
 // A DNA with a priority and tags is written as Europa Universalis 5's

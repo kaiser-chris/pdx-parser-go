@@ -33,9 +33,9 @@ type Camera struct {
 	// game's origin. LookAt is the point it looks at, measured from
 	// LookAtNode the same way.
 	Position     Position
-	PositionNode string
+	PositionNode Node
 	LookAt       [3]float64
-	LookAtNode   string
+	LookAtNode   Node
 
 	// FOV is how wide it sees from top to bottom, in degrees, and NearFar how
 	// near and how far it sees, when the file says.
@@ -96,9 +96,9 @@ func decodePortraitCamera(r *database.Reader) *PortraitCamera {
 // decodeCamera reads where a camera stands and what it looks at.
 func decodeCamera(r *database.Reader) Camera {
 	camera := Camera{
-		PositionNode: r.Text(keyPositionNode),
+		PositionNode: node(r, keyPositionNode),
 		LookAt:       vector(r, keyLookAt),
-		LookAtNode:   r.Text(keyLookAtNode),
+		LookAtNode:   node(r, keyLookAtNode),
 		FOV:          r.Number(keyFOV),
 	}
 

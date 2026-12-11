@@ -3,6 +3,17 @@
 // coatofarms reads what they have in common with the other games, and this
 // package adds what Crusader Kings 3 has besides, the depth of a placement
 // and the coats of arms written as another one's key.
+//
+// It also says how the game puts a portrait together. Where the other games
+// write that in gfx/portraits/portraitsettings.txt, Crusader Kings 3 keeps a
+// database of portrait types in common/portrait_types, humans and others,
+// and names the one every character is drawn as in the define
+// NJominiPortraits.DEFAULT_PORTRAIT_GROUP. LoadPortraitTypes reads them all,
+// and LoadAssembly the one the define names. The rest of a portrait, its
+// genes, animations, environments, cameras and settings, the game writes in
+// the engine's format, and packages genes and portrait read it: the nodes
+// of the cameras and lights given by portrait group, the environments that
+// borrow the lights of another, and the animations given once for every sex.
 package crusaderkings3
 
 import (

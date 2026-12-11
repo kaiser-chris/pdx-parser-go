@@ -1,5 +1,5 @@
 // Package victoria3 reads the definitions of Victoria 3 and its mods: the
-// economy, and the coats of arms.
+// economy, the coats of arms, and how a portrait is put together.
 //
 // The economy is goods, buildings and their groups, production methods and
 // their groups, pop types, pop needs, buy packages, companies, technologies,
@@ -10,6 +10,11 @@
 // package coatofarms. LoadCoatsOfArms reads them, apart from the economy,
 // because a game and its mods hold thousands of them and only a tool that
 // draws flags has any use for them.
+//
+// How a portrait is put together, the head and torso of each portrait group
+// and the joints between them, is in gfx/portraits/portraitsettings.txt, and
+// LoadAssembly reads it. The rest of a portrait the game writes in the
+// engine's format, which packages genes and portrait read.
 //
 // This is the part of the module that follows the game. Its types describe the
 // fields the game's files use as of version 1.13, and a game update that adds

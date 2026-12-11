@@ -1,0 +1,4 @@
+NJominiPortraits = {
+	DEFAULT_PORTRAIT_GROUP = "human" # Default group for all portraits
+	CHILDGENERATOR_PORTRAIT_TYPES = { "male" "female" }
+}

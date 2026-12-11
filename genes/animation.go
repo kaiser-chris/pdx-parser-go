@@ -29,6 +29,26 @@ import (
 // by their weights, triggers of the character it draws, and which can dress
 // the portrait with props. Portrait modifiers written beside the default
 // dress the portrait whichever state it plays.
+//
+// A set can write what it gives every sex once, under default, in place of
+// the sexes, as Crusader Kings 3 writes all of its sets:
+//
+//	idle = {
+//		default = {
+//			default = { head = "idle_entry" torso = "idle_entry" }
+//		}
+//	}
+//
+// Every sex the set does not write takes the default.
+//
+// Crusader Kings 3 also dresses its portraits with packs of portrait
+// modifiers, by name, and sets of them, and modifiers that apply only where
+// a trigger holds, and says whether a player can pick a set at the barber.
+// The file is the engine's, which reads it the same for every game, so all
+// of it is read here for every game; Victoria 3 and Europa Universalis 5 do
+// not write it, and lose nothing by it. The packs themselves are defined in
+// the .modifierpack files beside the sets, which this package does not read
+// yet.
 
 // FolderAnimations is where the animations of portraits are.
 var FolderAnimations = folders.Folder{Path: "gfx/portraits/portrait_animations"}
@@ -40,8 +60,18 @@ const kindAnimation = "portrait animation"
 type AnimationSet struct {
 	database.Definition
 
-	// Sexes are the animations of each sex, in the order of Sex.
+	// Sexes are the animations of each sex, in the order of Sex, those of a
+	// sex the set does not write being its Default.
 	Sexes [len(sexKeys)]PortraitAnimations
+
+	// Default is what the set gives every sex it does not write, when it
+	// writes one.
+	Default database.Opt[PortraitAnimations]
+
+	// Barbershop says whether a player can pick the set for a character in
+	// the game's own interface, as Crusader Kings 3's barber does, when the
+	// file says. Crusader Kings 3 takes yes where it does not.
+	Barbershop database.Opt[bool]
 }
 
 // For returns the animations of a sex.
@@ -56,17 +86,23 @@ func (s *AnimationSet) For(sex Sex) *PortraitAnimations {
 // PortraitAnimations are the animations a set gives one sex.
 type PortraitAnimations struct {
 	// SameAs is the sex the file says this one is the same as, such as boy
-	// for girl = boy, and empty when it writes this one out.
+	// for girl = boy, default for a sex the set leaves to its default, and
+	// empty when it writes this one out.
 	SameAs string
 
 	// Default is the states the portrait starts in when no variant is
 	// picked.
 	Default StatePair
 
-	// Modifiers are the portrait modifiers written beside the default, which
-	// dress the portrait whichever of the states of the set it plays, such as
-	// the expression of an angry set, in the order written.
-	Modifiers []ModifierChoice
+	// Dressing is the portrait modifiers written beside the default, which
+	// dress the portrait whichever of the states of the set it plays, such
+	// as the expression of an angry set.
+	Dressing
+
+	// Force says the dressing beside the default is added to that of every
+	// variant, where otherwise a variant dressed by modifiers of its own
+	// takes only those, as Crusader Kings 3 writes force = yes.
+	Force bool
 
 	// Variants are the other states the game can pick, in the order written.
 	Variants []AnimationVariant
@@ -84,9 +120,26 @@ type AnimationVariant struct {
 	Name      string
 	Animation StatePair
 
-	// Modifiers are the portrait modifiers the variant dresses the portrait
-	// with, such as the props it holds, in the order written.
+	// Dressing is the portrait modifiers the variant dresses the portrait
+	// with, such as the props it holds.
+	Dressing
+}
+
+// Dressing is how a set or a variant dresses a portrait with portrait
+// modifiers.
+type Dressing struct {
+	// Modifiers are the portrait modifiers named, in the order written.
 	Modifiers []ModifierChoice
+
+	// Packs are the packs of portrait modifiers named, as Crusader Kings 3
+	// writes portrait_modifier_pack = one_handed_sword, each of which adds
+	// every modifier it holds, in the order written.
+	Packs []string
+
+	// Sets are the sets of portrait modifiers, each applied apart from the
+	// others, the first of its modifiers that applies to the character
+	// drawn being taken, in the order written.
+	Sets []Dressing
 }
 
 // ModifierChoice names a portrait modifier of gfx/portraits/portrait_modifiers
@@ -94,15 +147,26 @@ type AnimationVariant struct {
 // does.
 type ModifierChoice struct {
 	Group, Modifier string
+
+	// Triggered says the block that names it has a trigger, a condition on
+	// the character drawn, as Crusader Kings 3 writes some: the game takes
+	// the first such block whose trigger holds, which depends on the
+	// character and is not read.
+	Triggered bool
 }
 
 // The keys of an animation set.
 const (
-	keyDefault          = "default"
-	keyAnimation        = "animation"
-	keyHead             = "head"
-	keyTorso            = "torso"
-	keyPortraitModifier = "portrait_modifier"
+	keyDefault             = "default"
+	keyAnimation           = "animation"
+	keyHead                = "head"
+	keyTorso               = "torso"
+	keyPortraitModifier    = "portrait_modifier"
+	keyPortraitModifierSet = "portrait_modifier_set"
+	keyModifierPack        = "portrait_modifier_pack"
+	keyForce               = "force"
+	keyBarbershop          = "barbershop"
+	keyTrigger             = "trigger"
 )
 
 // LoadAnimations reads the animation sets of a set of folders, by name.
@@ -131,24 +195,42 @@ func ReadAnimations(document *script.Document, file folders.File, collector *rep
 	})
 }
 
-// decodeAnimationSet reads one set.
+// decodeAnimationSet reads one set: the sexes it writes, and what it gives
+// every other sex under default.
 func decodeAnimationSet(r *database.Reader) *AnimationSet {
-	set := &AnimationSet{}
+	set := &AnimationSet{Barbershop: r.Flag(keyBarbershop)}
 
 	animations, sameAs := sexes(r, decodePortraitAnimations)
 
-	for sex := range sexKeys {
+	if index, ok := r.Last(keyDefault); ok {
+		value := r.Fields()[index].Value
+
+		if value.IsBlock() {
+			child := r.Child(index, value, keyDefault)
+			set.Default = database.Some(decodePortraitAnimations(child))
+			child.Finish()
+		} else {
+			r.Warn(index, value, "%s should be a block, found %s; ignored", keyDefault, value.Describe())
+		}
+	}
+
+	for sex, key := range sexKeys {
 		set.Sexes[sex] = animations[sex]
 		set.Sexes[sex].SameAs = sameAs[sex]
+
+		if fallback, ok := set.Default.Get(); ok && !r.Has(key) {
+			set.Sexes[sex] = fallback
+			set.Sexes[sex].SameAs = keyDefault
+		}
 	}
 
 	return set
 }
 
-// decodePortraitAnimations reads the animations of one sex: the default, and
-// every other block a variant.
+// decodePortraitAnimations reads the animations of one sex: the default, how
+// it is dressed, and every other block a variant.
 func decodePortraitAnimations(r *database.Reader) PortraitAnimations {
-	animations := PortraitAnimations{}
+	animations := PortraitAnimations{Force: r.FlagOr(keyForce, false)}
 
 	if index, ok := r.Last(keyDefault); ok {
 		animations.Default = statePair(r, index)
@@ -157,21 +239,13 @@ func decodePortraitAnimations(r *database.Reader) PortraitAnimations {
 	}
 
 	for index, field := range r.Fields() {
-		if field.Key == keyDefault {
+		if field.Key == keyDefault || field.Key == keyForce {
 			continue
 		}
 
-		// A portrait_modifier beside the default is the sex's own, not a
-		// variant, as Europa Universalis 5 writes the expressions of its sets.
-		if field.Key == keyPortraitModifier {
-			r.Known(field.Key)
-
-			if field.Value.IsBlock() {
-				animations.Modifiers = append(animations.Modifiers, modifierChoices(r.Child(index, field.Value, keyPortraitModifier))...)
-			} else {
-				r.Warn(index, field.Value, "%s should be a block, found %s; ignored", field.Key, field.Value.Describe())
-			}
-
+		// The dressing beside the default is the sex's own, not a variant, as
+		// Europa Universalis 5 writes the expressions of its sets.
+		if animations.Dressing.read(r, index, field) {
 			continue
 		}
 
@@ -194,8 +268,8 @@ func decodePortraitAnimations(r *database.Reader) PortraitAnimations {
 			child.Missing(keyAnimation, "the variant plays no state")
 		}
 
-		for _, block := range child.Blocks(keyPortraitModifier) {
-			variant.Modifiers = append(variant.Modifiers, modifierChoices(child.Child(block.Index, block.Value, keyPortraitModifier))...)
+		for at, inner := range child.Fields() {
+			variant.Dressing.read(child, at, inner)
 		}
 
 		child.Finish()
@@ -206,12 +280,71 @@ func decodePortraitAnimations(r *database.Reader) PortraitAnimations {
 	return animations
 }
 
+// read reads a field of a reader into the dressing, if it is one: a block of
+// portrait modifiers, the name of a pack of them, or a set of them. It
+// reports whether it was.
+func (d *Dressing) read(r *database.Reader, index int, field script.Field) bool {
+	switch field.Key {
+	case keyPortraitModifier:
+		r.Known(field.Key)
+
+		if field.Value.IsBlock() {
+			d.Modifiers = append(d.Modifiers, modifierChoices(r.Child(index, field.Value, keyPortraitModifier))...)
+		} else {
+			r.Warn(index, field.Value, "%s should be a block, found %s; ignored", field.Key, field.Value.Describe())
+		}
+
+	case keyModifierPack:
+		r.Known(field.Key)
+
+		if name, ok := field.Value.Str(); ok && !field.Value.IsBlock() {
+			d.Packs = append(d.Packs, name)
+		} else {
+			r.Warn(index, field.Value, "%s should name a pack of portrait modifiers, found %s; ignored", field.Key, field.Value.Describe())
+		}
+
+	case keyPortraitModifierSet:
+		r.Known(field.Key)
+
+		if !field.Value.IsBlock() {
+			r.Warn(index, field.Value, "%s should be a block, found %s; ignored", field.Key, field.Value.Describe())
+
+			break
+		}
+
+		child := r.Child(index, field.Value, keyPortraitModifierSet)
+		set := Dressing{}
+
+		for at, inner := range child.Fields() {
+			if inner.Key != keyPortraitModifierSet {
+				set.read(child, at, inner)
+			}
+		}
+
+		child.Finish()
+		d.Sets = append(d.Sets, set)
+
+	default:
+		return false
+	}
+
+	return true
+}
+
 // modifierChoices reads a block of portrait modifiers, each the name of a
-// modifier under the key of its group.
+// modifier under the key of its group, and the trigger that decides whether
+// the block applies, where it has one.
 func modifierChoices(r *database.Reader) []ModifierChoice {
 	var choices []ModifierChoice
 
+	triggered := r.Has(keyTrigger)
+	r.Known(keyTrigger)
+
 	for index, field := range r.Fields() {
+		if field.Key == keyTrigger {
+			continue
+		}
+
 		r.Known(field.Key)
 
 		name, ok := field.Value.Str()
@@ -221,7 +354,7 @@ func modifierChoices(r *database.Reader) []ModifierChoice {
 			continue
 		}
 
-		choices = append(choices, ModifierChoice{Group: field.Key, Modifier: name})
+		choices = append(choices, ModifierChoice{Group: field.Key, Modifier: name, Triggered: triggered})
 	}
 
 	r.Finish()

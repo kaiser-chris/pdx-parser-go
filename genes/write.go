@@ -274,6 +274,10 @@ func WriteModifierGroup(group *ModifierGroup, weights func(*PortraitModifier) st
 		setting(keyGruesome, yesNo(gruesome))
 	}
 
+	if position, ok := group.InterfacePosition.Get(); ok {
+		setting(keyInterfacePosition, strconv.FormatFloat(position, 'f', -1, 64))
+	}
+
 	for index := range group.Modifiers {
 		modifier := &group.Modifiers[index]
 
@@ -314,6 +318,15 @@ func geneModifierFields(gene GeneModifier) []string {
 	text(keyGene, gene.Gene)
 	text(keyTemplate, gene.Template)
 	number(keyValue, gene.Value)
+
+	// A script value is written as it is in its file, its lines indented as
+	// they were below its first. A file that can no longer be read, as when
+	// it has changed since, leaves it out, as a weight of none is.
+	if span, ok := gene.ValueScript.Get(); ok {
+		if script, err := span.Text(); err == nil {
+			fields = append(fields, strings.Split(dedented(strings.ReplaceAll(strings.TrimSpace(script), "\r\n", "\n")), "\n")...)
+		}
+	}
 
 	if spread, ok := gene.Range.Get(); ok {
 		fields = append(fields, keyRange+" = { "+strconv.FormatFloat(spread.Min, 'f', -1, 64)+" "+strconv.FormatFloat(spread.Max, 'f', -1, 64)+" }")

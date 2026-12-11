@@ -2,16 +2,20 @@ package portrait
 
 import (
 	"math"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/kaiser-chris/pdx-parser-go/folders"
+	"github.com/kaiser-chris/pdx-parser-go/internal/gametest"
 	"github.com/kaiser-chris/pdx-parser-go/report"
 	"github.com/kaiser-chris/pdx-parser-go/script"
 )
 
 var testFile = folders.File{Relative: "gfx/portraits/test.txt", Path: "test.txt", Source: "test"}
+
+// testGroups are the groups the tests of portraitsettings.txt read, those
+// Victoria 3 writes.
+var testGroups = []string{"male", "female", "boy", "girl", "adolescent_boy", "adolescent_girl", "infant"}
 
 // near reports whether two numbers are the same but for rounding.
 func near(a, b float64) bool {
@@ -71,7 +75,7 @@ environment_standard = {
 	}
 
 	key := environment.Lights[0]
-	if key.Number != 0 || key.Type != LightSpot || !key.AffectedByShadow || key.Color != (Color{5, 5, 5}) || key.Radius != 2000 || key.Falloff != 120 || key.OuterConeAngle != 50 || key.LookAtNode != "camera_torso_look_at" {
+	if key.Number != 0 || key.Type != LightSpot || !key.AffectedByShadow || key.Color != (Color{5, 5, 5}) || key.Radius != 2000 || key.Falloff != 120 || key.OuterConeAngle != 50 || key.LookAtNode.Default != "camera_torso_look_at" {
 		t.Errorf("key light = %+v", key)
 	}
 
@@ -129,7 +133,7 @@ camera_head = {
 		t.Errorf("camera at %v, want 0 3 -150", place)
 	}
 
-	if fov, _ := camera.FOV.Get(); fov != 20 || camera.PositionNode != "camera_torso_look_at" || camera.LookAtNode != "bn_h_head_mid" || camera.LookAt != [3]float64{0, 3, 0} {
+	if fov, _ := camera.FOV.Get(); fov != 20 || camera.PositionNode.Default != "camera_torso_look_at" || camera.LookAtNode.For("human") != "bn_h_head_mid" || camera.LookAt != [3]float64{0, 3, 0} {
 		t.Errorf("camera = %+v", camera)
 	}
 
@@ -249,7 +253,7 @@ func TestReadReportsProblems(t *testing.T) {
 // same file that are not about putting a portrait together.
 func TestReadAssembly(t *testing.T) {
 	collector := &report.Collector{}
-	assembly := ReadAssembly(script.Parse(`
+	assembly := ReadPortraitSettings(script.Parse(`
 enable_posteffects = yes
 male = {
 	head = "male_head_entity"
@@ -271,7 +275,7 @@ attach = {
 root = torso
 srgb_color_palettes = yes
 ssao = { enabled = yes }
-`), testFile, collector)
+`), testFile, collector, testGroups)
 
 	for _, diagnostic := range collector.Diagnostics {
 		t.Errorf("unexpected diagnostic: %s", diagnostic)
@@ -305,7 +309,7 @@ ssao = { enabled = yes }
 // keeps what can be read.
 func TestReadAssemblyReportsProblems(t *testing.T) {
 	collector := &report.Collector{}
-	assembly := ReadAssembly(script.Parse(`male = { head = { } torso = t legs = l } female = 5 attach = { what = head joint_attachment = 3 }`), testFile, collector)
+	assembly := ReadPortraitSettings(script.Parse(`male = { head = { } torso = t legs = l } female = 5 attach = { what = head joint_attachment = 3 }`), testFile, collector, testGroups)
 
 	if male, _ := assembly.For("male"); male.Torso != "t" || male.Head != "" {
 		t.Errorf("a man is drawn with %+v", male)
@@ -338,81 +342,60 @@ func FuzzRead(f *testing.F) {
 
 		ReadCameras(document, testFile, collector)
 		ReadSettings(document, testFile, collector)
-		ReadAssembly(document, testFile, collector)
+		ReadPortraitSettings(document, testFile, collector, testGroups)
 	})
 }
 
 // TestLoadInstalled loads the environments, the cameras and the settings of a
-// real installation, which read without a warning or a field this package
-// does not know.
+// real installation of any of the games, which read without a field this
+// package does not know. Its warnings are logged: the mistakes in a game's
+// own files are its package's to know, whose tests fail on any other.
 func TestLoadInstalled(t *testing.T) {
-	game := os.Getenv("PDX_GAME_DIR")
-	if game == "" {
-		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
-	}
+	gametest.Each(t, func(t *testing.T, _ gametest.Game, sources []folders.Source) {
+		set := folders.Open(sources)
 
-	set := folders.Open([]folders.Source{{Name: "game", Path: game}})
+		environments, diagnostics := LoadEnvironments(set)
+		cameras, more := LoadCameras(set)
+		settings, yet := LoadSettings(set)
 
-	environments, diagnostics := LoadEnvironments(set)
-	cameras, more := LoadCameras(set)
-	settings, yet := LoadSettings(set)
+		diagnostics = append(append(diagnostics, more...), yet...)
 
-	diagnostics = append(append(diagnostics, more...), yet...)
-
-	for _, diagnostic := range diagnostics {
-		if diagnostic.Severity >= report.SeverityWarning || strings.Contains(diagnostic.Message, "unknown field") {
-			t.Errorf("%s", diagnostic)
+		for _, diagnostic := range diagnostics {
+			switch {
+			case strings.Contains(diagnostic.Message, "unknown field"):
+				t.Errorf("%s", diagnostic)
+			case diagnostic.Severity >= report.SeverityWarning:
+				t.Logf("%s", diagnostic)
+			}
 		}
-	}
 
-	t.Logf("%d environments, %d cameras", environments.Len(), cameras.Len())
+		t.Logf("%d environments, %d cameras", environments.Len(), cameras.Len())
 
-	if environments.Len() == 0 {
-		t.Error("the game has no environments")
-	}
-
-	// Every environment lights the portrait from a cubemap and lights of its
-	// own, and casts shadows from a camera, its own or one it borrows.
-	for key, environment := range environments.All() {
-		if environment.Cubemap == "" || len(environment.Lights) == 0 || !environment.ShadowCamera.Set {
-			t.Errorf("%s = %+v", key, environment)
+		if environments.Len() == 0 {
+			t.Error("the game has no environments")
 		}
-	}
 
-	if _, ok := cameras.Get("camera_head"); !ok {
-		t.Error("the game has no camera_head")
-	}
-
-	if _, ok := settings.Tonemap.Get(); !ok {
-		t.Error("the settings have no tonemap curve")
-	}
-}
-
-// TestLoadInstalledAssembly reads how a real installation puts its portraits
-// together, without a warning or a field this package does not know.
-func TestLoadInstalledAssembly(t *testing.T) {
-	game := os.Getenv("PDX_GAME_DIR")
-	if game == "" {
-		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
-	}
-
-	assembly, diagnostics := LoadAssembly(folders.Open([]folders.Source{{Name: "game", Path: game}}))
-
-	for _, diagnostic := range diagnostics {
-		if diagnostic.Severity >= report.SeverityWarning || strings.Contains(diagnostic.Message, "unknown field") {
-			t.Errorf("%s", diagnostic)
+		// Every environment lights the portrait from a cubemap and lights, its
+		// own or ones it borrows, and one that borrows a shadow camera casts
+		// shadows from it. Some cast none, such as Crusader Kings 3's of the war
+		// overview.
+		for key, environment := range environments.All() {
+			if environment.Cubemap == "" || len(environment.Lights) == 0 || environment.ShadowCameraOf != "" && !environment.ShadowCamera.Set {
+				t.Errorf("%s = %+v", key, environment)
+			}
 		}
-	}
 
-	for _, group := range []string{"male", "female", "boy", "girl"} {
-		if entities, ok := assembly.For(group); !ok || entities.Head == "" || entities.Torso == "" {
-			t.Errorf("%s is drawn with %+v", group, entities)
+		// The camera of the head looks at a bone of the portrait, whether the
+		// file names it or a block of them by portrait group. Others, such as
+		// those of a main menu, can look at a point of the scene alone.
+		if head, ok := cameras.Get("camera_head"); !ok || !head.Camera.LookAtNode.Set() {
+			t.Errorf("camera_head = %+v, want one that looks at a bone", head)
 		}
-	}
 
-	if head, ok := assembly.Attachment("head", assembly.Root); !ok || len(head.Joints) == 0 {
-		t.Errorf("the head is attached to the %s by %+v", assembly.Root, head)
-	}
+		if _, ok := settings.Tonemap.Get(); !ok {
+			t.Error("the settings have no tonemap curve")
+		}
+	})
 }
 
 // An environment that names another for its shadow camera casts its shadows

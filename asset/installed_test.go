@@ -10,33 +10,9 @@ import (
 
 	"github.com/kaiser-chris/pdx-parser-go/database"
 	"github.com/kaiser-chris/pdx-parser-go/folders"
+	"github.com/kaiser-chris/pdx-parser-go/internal/gametest"
 	"github.com/kaiser-chris/pdx-parser-go/report"
 )
-
-// installedSources returns the game and mods named by PDX_GAME_DIR and
-// PDX_MOD_DIRS, or skips the test when there is no game to read.
-//
-// PDX_GAME_DIR is the game folder, the one holding gfx/ or the layers that
-// do, or its parent. PDX_MOD_DIRS optionally lists mod folders in load order,
-// separated by the system's path list separator (; on Windows).
-func installedSources(t *testing.T) []folders.Source {
-	t.Helper()
-
-	game := os.Getenv("PDX_GAME_DIR")
-	if game == "" {
-		t.Skip("set PDX_GAME_DIR to the game folder to run this test")
-	}
-
-	sources := []folders.Source{{Name: "game", Path: game}}
-
-	for _, mod := range filepath.SplitList(os.Getenv("PDX_MOD_DIRS")) {
-		if mod != "" {
-			sources = append(sources, folders.Source{Path: mod})
-		}
-	}
-
-	return sources
-}
 
 // shippedProblems are the mistakes in the games' own asset files that the
 // package rightly reports, by the file and a fragment of the diagnostic. The
@@ -50,6 +26,12 @@ var shippedProblems = []struct{ file, fragment string }{
 	// A level of detail block of Europa Universalis 5 is missing its closing
 	// brace, which puts the mesh settings after it inside it.
 	{"unit_artillery_absolutism_mortar.asset", "unknown field meshsettings"},
+
+	// Two textures of Crusader Kings 3 write their slot as Index, where the
+	// other 2,322 write index. This package tells keys apart by case, as the
+	// rest of the module does, and so reads their slot as 0 and reports it.
+	{"f_hair_gdp_western_01.asset", "unknown field Index"},
+	{"f_headgear_sec_gdp_western_era4_nob_01.asset", "unknown field Index"},
 }
 
 // shippedMissingFiles are the files the games' own definitions name that are
@@ -75,41 +57,47 @@ func shipped(diagnostic report.Diagnostic) bool {
 // mistakes listed in shippedProblems, and without a field this package does
 // not know: every other one is a gap in the package, not in the game.
 func TestLoadInstalledGame(t *testing.T) {
-	sources := installedSources(t)
-	set := folders.Open(sources)
-	assets := Load(set)
+	gametest.Each(t, func(t *testing.T, game gametest.Game, sources []folders.Source) {
+		set := folders.Open(sources)
+		assets := Load(set)
 
-	t.Logf("sources: %v", assets.Sources)
-	t.Logf("meshes %d, entities %d, diagnostics %d", assets.Meshes.Len(), assets.Entities.Len(), len(assets.Diagnostics))
+		t.Logf("sources: %v", assets.Sources)
+		t.Logf("meshes %d, entities %d, diagnostics %d", assets.Meshes.Len(), assets.Entities.Len(), len(assets.Diagnostics))
 
-	if assets.Meshes.Len() == 0 || assets.Entities.Len() == 0 {
-		t.Fatal("no meshes or entities found")
-	}
-
-	vanilla := len(sources) == 1
-
-	for _, diagnostic := range assets.Diagnostics {
-		unknown := strings.Contains(diagnostic.Message, "unknown field")
-		syntax := diagnostic.Subject == "" && diagnostic.Severity == report.SeverityWarning
-
-		switch {
-		case !vanilla || shipped(diagnostic):
-			if diagnostic.Severity >= report.SeverityWarning || unknown {
-				t.Log(diagnostic)
-			}
-
-		case syntax:
-			t.Logf("a mistake in the game's files: %s", diagnostic)
-
-		case diagnostic.Severity >= report.SeverityWarning || unknown:
-			t.Errorf("the game should load cleanly: %s", diagnostic)
+		if assets.Meshes.Len() == 0 || assets.Entities.Len() == 0 {
+			t.Fatal("no meshes or entities found")
 		}
-	}
 
-	checkInstalledFiles(t, set, assets)
-	spotCheckVictoria3(t, assets)
-	spotCheckEuropaUniversalis5(t, assets)
-	spotCheckCrusaderKings3(t, assets)
+		vanilla := len(sources) == 1
+
+		for _, diagnostic := range assets.Diagnostics {
+			unknown := strings.Contains(diagnostic.Message, "unknown field")
+			syntax := diagnostic.Subject == "" && diagnostic.Severity == report.SeverityWarning
+
+			switch {
+			case !vanilla || shipped(diagnostic):
+				if diagnostic.Severity >= report.SeverityWarning || unknown {
+					t.Log(diagnostic)
+				}
+
+			case syntax:
+				t.Logf("a mistake in the game's files: %s", diagnostic)
+
+			case diagnostic.Severity >= report.SeverityWarning || unknown:
+				t.Errorf("the game should load cleanly: %s", diagnostic)
+			}
+		}
+
+		checkInstalledFiles(t, set, assets)
+		switch game {
+		case gametest.Victoria3:
+			spotCheckVictoria3(t, assets)
+		case gametest.EuropaUniversalis5:
+			spotCheckEuropaUniversalis5(t, assets)
+		case gametest.CrusaderKings3:
+			spotCheckCrusaderKings3(t, assets)
+		}
+	})
 }
 
 // checkInstalledFiles resolves every mesh, animation and blend shape file the

@@ -1,11 +1,11 @@
 package crusaderkings3
 
 import (
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/kaiser-chris/pdx-parser-go/folders"
+	"github.com/kaiser-chris/pdx-parser-go/internal/gametest"
 	"github.com/kaiser-chris/pdx-parser-go/report"
 )
 
@@ -14,10 +14,7 @@ import (
 // must load without a warning the loader is to blame for, and every alias
 // must lead somewhere.
 func TestLoadInstalledCoatsOfArms(t *testing.T) {
-	game := os.Getenv("PDX_CK3_DIR")
-	if game == "" {
-		t.Skip("set PDX_CK3_DIR to the game folder of Crusader Kings 3 to run this test")
-	}
+	game := gametest.Sources(t, gametest.CrusaderKings3)[0].Path
 
 	coats := LoadCoatsOfArms(folders.Open([]folders.Source{{Name: "Crusader Kings 3", Path: game}}))
 
