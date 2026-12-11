@@ -118,9 +118,15 @@ func TestPortraitFilesOfTheGame(t *testing.T) {
 		t.Errorf("the camera of the head looks at %+v", head.Camera.LookAtNode)
 	}
 
+	// The second look_at of two numbers is read as the light's, the third
+	// number 0.
 	environments, diagnostics := portrait.LoadEnvironments(set)
-	if len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, "look_at should be three numbers, found 2 numbers") {
-		t.Errorf("diagnostics = %v, want the look_at of two numbers", diagnostics)
+	for _, diagnostic := range diagnostics {
+		t.Errorf("unexpected diagnostic: %s", diagnostic)
+	}
+
+	if standard, _ := environments.Get("environment_standard"); len(standard.Lights) != 1 || standard.Lights[0].LookAt != [3]float64{} {
+		t.Errorf("environment_standard = %+v, want its light looking at 0 0 0", standard)
 	}
 
 	borrower, _ := environments.Get("environment_head")
@@ -150,11 +156,6 @@ func TestPortraitFilesOfTheGame(t *testing.T) {
 // game the packages do not read yet, each of which a test of its own will
 // take off this list when it is read.
 var shippedPortraitProblems = []gametest.Known{
-	// Lights written with a second look_at of two numbers, { 0  0 }, after
-	// one of three, which the second overrides.
-	{File: "portrait_environments_ep3.txt", Fragment: "look_at should be three numbers, found 2 numbers"},
-	{File: "portrait_environments_pam.txt", Fragment: "look_at should be three numbers, found 2 numbers"},
-
 	// A headgear template defined twice, and DNA of an easter egg that gives
 	// a gene a strength of 256.
 	{File: "06_genes_special_accessories_headgear.txt", Fragment: "template mena_royalty is given more than once"},

@@ -310,3 +310,28 @@ func FuzzReadString(f *testing.F) {
 		}
 	})
 }
+
+// A template of an index past what a byte holds, as Crusader Kings 3 numbers
+// some since it lifted the limit from 255, is read with it, and written to a
+// DNA string as the most a byte holds, with a word why.
+func TestDNAStringOfALargeIndex(t *testing.T) {
+	genes, diagnostics := read(t, `accessory_genes = { hairstyles = { short = { index = 0 } crown = { index = 264 } } }`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("reading an index of 264: %v", diagnostics)
+	}
+
+	if gene, ok := genes.AccessoryGenes.Get("hairstyles"); !ok || len(gene.Templates) != 2 || gene.Templates[1].Index != 264 {
+		t.Fatalf("hairstyles = %+v, want crown of index 264", gene)
+	}
+
+	dna := &DNA{Genes: []GeneValue{{Gene: "hairstyles", Dominant: Allele{Template: "crown", Value: 1}, Recessive: Allele{Template: "short", Value: 2}}}}
+
+	written, diagnostics := genes.WriteString(dna)
+
+	data, _ := base64.StdEncoding.DecodeString(written)
+	if want := []byte{255, 1, 0, 2}; !bytes.Equal(data, want) {
+		t.Errorf("written as %v, want %v", data, want)
+	}
+
+	expect(t, diagnostics, report.SeverityWarning, "template \"crown\" has index 264, more than the 255 a DNA string holds")
+}

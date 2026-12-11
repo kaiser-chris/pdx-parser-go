@@ -1,6 +1,6 @@
 # Modelled on Crusader Kings 3's gfx/portraits/environments, whose
 # environments borrow the lights of others, and with the second look_at of
-# two numbers some of its lights are written with by mistake.
+# two numbers some of its lights are written with.
 environment_standard = {
 	cubemap = "gfx/portraits/environments/castle_interior_01.dds"
 	cubemap_intensity = 1.0

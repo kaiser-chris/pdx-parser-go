@@ -250,7 +250,10 @@ func position(r *database.Reader, key string) (Position, bool) {
 	return Position{Cylindrical: cylindrical, Values: [3]float64(numbers)}, true
 }
 
-// vector reads a block of three numbers.
+// vector reads a block of three numbers. Two are read as the first two, the
+// third 0: Crusader Kings 3 writes look_at = { 0 0 } after a look_at of three
+// numbers in several of its environments, as in environment_ep3_hagia_sophia,
+// and the game takes them.
 func vector(r *database.Reader, key string) [3]float64 {
 	index, ok := r.Last(key)
 	if !ok {
@@ -260,13 +263,16 @@ func vector(r *database.Reader, key string) [3]float64 {
 	value := r.Fields()[index].Value
 
 	numbers, ok := value.Numbers()
-	if !ok || len(numbers) != 3 {
+	if !ok || len(numbers) < 2 || len(numbers) > 3 {
 		r.Warn(index, value, "%s should be three numbers, found %s; ignored", key, describeNumbers(value))
 
 		return [3]float64{}
 	}
 
-	return [3]float64(numbers)
+	var read [3]float64
+	copy(read[:], numbers)
+
+	return read
 }
 
 // pair reads a block of two numbers.

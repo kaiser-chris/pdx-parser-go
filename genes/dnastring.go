@@ -261,6 +261,13 @@ func (s *stringGene) index(template string, problem func(report.Severity, string
 		index = s.indices[s.first]
 	}
 
+	// The games number templates past what a byte holds, as Crusader Kings 3
+	// does since it took the limit of an accessory gene's index from 255 to
+	// that of a 32-bit integer, but a DNA string writes each in a byte.
+	if index > maxAllele {
+		problem(report.SeverityWarning, "gene %s: template %q has index %d, more than the %d a DNA string holds; written as %d", s.name, template, index, maxAllele, maxAllele)
+	}
+
 	return clampByte(index)
 }
 

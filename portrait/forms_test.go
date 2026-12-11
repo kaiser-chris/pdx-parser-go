@@ -125,13 +125,25 @@ both = { lights = environment_standard lights = { 0 = { type = "spot_light" } } 
 	}
 }
 
-// A place written with two numbers says how many it has, rather than calling
-// itself a list, as Crusader Kings 3 writes a second look_at by mistake.
+// A look_at of two numbers is read as the first two, the third 0, as Crusader
+// Kings 3 writes a second look_at in several of its environments; one of
+// another count says how many it has, rather than calling itself a list.
 func TestPlaceOfTwoNumbers(t *testing.T) {
 	collector := &report.Collector{}
-	ReadEnvironments(script.Parse(`e = { lights = { 0 = { type = "spot_light" look_at = { 0 18 0 } look_at = { 0  0 } } } }`), testFile, collector)
+	environments := ReadEnvironments(script.Parse(`e = { lights = { 0 = { type = "spot_light" look_at = { 0 18 0 } look_at = { 3  4 } } } }`), testFile, collector)
 
-	expectDiagnostic(t, collector.Diagnostics, report.SeverityWarning, "look_at should be three numbers, found 2 numbers")
+	if len(collector.Diagnostics) != 0 {
+		t.Errorf("diagnostics = %v, want none", collector.Diagnostics)
+	}
+
+	if environment, ok := environments.Get("e"); !ok || len(environment.Lights) != 1 || environment.Lights[0].LookAt != [3]float64{3, 4, 0} {
+		t.Errorf("e = %+v, want its light looking at 3 4 0", environment)
+	}
+
+	collector = &report.Collector{}
+	ReadEnvironments(script.Parse(`e = { lights = { 0 = { type = "spot_light" look_at = { 1 } } } }`), testFile, collector)
+
+	expectDiagnostic(t, collector.Diagnostics, report.SeverityWarning, "look_at should be three numbers, found one number")
 }
 
 // The settings read the contrast and Crusader Kings 3's words for the bloom.
