@@ -47,14 +47,38 @@ import (
 // The file is the engine's, which reads it the same for every game, so all
 // of it is read here for every game; Victoria 3 and Europa Universalis 5 do
 // not write it, and lose nothing by it. The packs themselves are defined in
-// the .modifierpack files beside the sets, which this package does not read
-// yet.
+// the .modifierpack files beside the sets, which LoadModifierPacks reads:
+//
+//	council_steward = {
+//		portrait_modifier = {
+//			trigger = { ... }
+//			animations_props = steward_fp2_prop
+//		}
+//		portrait_modifier = {
+//			animations_props = steward_prop
+//		}
+//	}
+//
+// Of the blocks of portrait modifiers a set, a variant or a pack writes, and
+// those of the packs it names, the game takes the first whose trigger holds,
+// a block without one always holding; see Dressing.Blocks.
 
-// FolderAnimations is where the animations of portraits are.
-var FolderAnimations = folders.Folder{Path: "gfx/portraits/portrait_animations"}
+// FolderAnimations is where the animations of portraits are, and
+// FolderModifierPacks where the packs of portrait modifiers they name are,
+// beside them in files of their own extension. Crusader Kings 3's
+// _animations.info calls them .animationpack files, but the game ships them
+// as .modifierpack.
+var (
+	FolderAnimations    = folders.Folder{Path: "gfx/portraits/portrait_animations"}
+	FolderModifierPacks = folders.Folder{Path: "gfx/portraits/portrait_animations", Extension: ".modifierpack"}
+)
 
-// kindAnimation is what an animation set goes by in diagnostics.
-const kindAnimation = "portrait animation"
+// kindAnimation is what an animation set goes by in diagnostics, and
+// kindModifierPack a pack of portrait modifiers.
+const (
+	kindAnimation    = "portrait animation"
+	kindModifierPack = "portrait modifier pack"
+)
 
 // AnimationSet is one set of animations, such as idle, for every sex.
 type AnimationSet struct {
@@ -142,11 +166,41 @@ type Dressing struct {
 	Sets []Dressing
 }
 
+// Blocks are the dressing's own portrait modifiers by the block of them that
+// names them, in the order written. The game takes one block of a dressing,
+// the first whose trigger holds; a block that names no modifier is left out.
+func (d Dressing) Blocks() [][]ModifierChoice {
+	var blocks [][]ModifierChoice
+
+	for index, choice := range d.Modifiers {
+		if index == 0 || choice.Block != d.Modifiers[index-1].Block {
+			blocks = append(blocks, nil)
+		}
+
+		blocks[len(blocks)-1] = append(blocks[len(blocks)-1], choice)
+	}
+
+	return blocks
+}
+
+// ModifierPack is a pack of portrait modifiers, by name, which a set or a
+// variant of an animation adds to its own with portrait_modifier_pack.
+type ModifierPack struct {
+	database.Definition
+
+	// Dressing is the blocks of portrait modifiers the pack holds.
+	Dressing
+}
+
 // ModifierChoice names a portrait modifier of gfx/portraits/portrait_modifiers
 // by its group and its own name, as animations_props = smoking_attachment
 // does.
 type ModifierChoice struct {
 	Group, Modifier string
+
+	// Block is which block of portrait modifiers of its dressing names it,
+	// from 0, for telling the blocks apart; see Dressing.Blocks.
+	Block int
 
 	// Triggered says the block that names it has a trigger, a condition on
 	// the character drawn, as Crusader Kings 3 writes some: the game takes
@@ -182,6 +236,41 @@ func LoadAnimations(set *folders.Set) (database.Table[AnimationSet], report.Diag
 	})
 
 	return table, collector.Diagnostics
+}
+
+// LoadModifierPacks reads the packs of portrait modifiers of a set of
+// folders, by name. Only Crusader Kings 3 is known to write them.
+//
+// Loading never fails. Everything worth knowing about the files is in the
+// diagnostics.
+func LoadModifierPacks(set *folders.Set) (database.Table[ModifierPack], report.Diagnostics) {
+	collector := &report.Collector{}
+	store := database.Collect(set, FolderModifierPacks, kindModifierPack, collector)
+
+	return decodeModifierPacks(store, collector), collector.Diagnostics
+}
+
+// ReadModifierPacks reads the packs of portrait modifiers of one file that
+// has already been parsed.
+func ReadModifierPacks(document *script.Document, file folders.File, collector *report.Collector) database.Table[ModifierPack] {
+	store := database.NewStore(kindModifierPack)
+	store.AddDocument(document, file, collector)
+
+	return decodeModifierPacks(store, collector)
+}
+
+// decodeModifierPacks reads every pack of a store: its blocks of portrait
+// modifiers, and the packs and sets it names, should one ever name them.
+func decodeModifierPacks(store *database.Store, collector *report.Collector) database.Table[ModifierPack] {
+	return database.Decode(store, collector, func(r *database.Reader, _ *database.Definition) *ModifierPack {
+		pack := &ModifierPack{}
+
+		for index, field := range r.Fields() {
+			pack.Dressing.read(r, index, field)
+		}
+
+		return pack
+	})
 }
 
 // ReadAnimations reads the animation sets of one file that has already been
@@ -289,7 +378,14 @@ func (d *Dressing) read(r *database.Reader, index int, field script.Field) bool 
 		r.Known(field.Key)
 
 		if field.Value.IsBlock() {
-			d.Modifiers = append(d.Modifiers, modifierChoices(r.Child(index, field.Value, keyPortraitModifier))...)
+			// A block that names no modifier leaves no mark, and the next
+			// one is told apart from the last that named one all the same.
+			block := 0
+			if len(d.Modifiers) > 0 {
+				block = d.Modifiers[len(d.Modifiers)-1].Block + 1
+			}
+
+			d.Modifiers = append(d.Modifiers, modifierChoices(r.Child(index, field.Value, keyPortraitModifier), block)...)
 		} else {
 			r.Warn(index, field.Value, "%s should be a block, found %s; ignored", field.Key, field.Value.Describe())
 		}
@@ -334,7 +430,7 @@ func (d *Dressing) read(r *database.Reader, index int, field script.Field) bool 
 // modifierChoices reads a block of portrait modifiers, each the name of a
 // modifier under the key of its group, and the trigger that decides whether
 // the block applies, where it has one.
-func modifierChoices(r *database.Reader) []ModifierChoice {
+func modifierChoices(r *database.Reader, block int) []ModifierChoice {
 	var choices []ModifierChoice
 
 	triggered := r.Has(keyTrigger)
@@ -354,7 +450,7 @@ func modifierChoices(r *database.Reader) []ModifierChoice {
 			continue
 		}
 
-		choices = append(choices, ModifierChoice{Group: field.Key, Modifier: name, Triggered: triggered})
+		choices = append(choices, ModifierChoice{Group: field.Key, Modifier: name, Block: block, Triggered: triggered})
 	}
 
 	r.Finish()

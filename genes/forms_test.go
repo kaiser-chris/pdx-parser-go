@@ -187,3 +187,48 @@ func TestScriptValueOfAModifier(t *testing.T) {
 		t.Errorf("written as\n%s", written)
 	}
 }
+
+// A pack of portrait modifiers, as Crusader Kings 3's .modifierpack files
+// write them, is read by name with its blocks apart, the triggered ones
+// marked, and a field it has no use for reported.
+func TestReadModifierPacks(t *testing.T) {
+	collector := &report.Collector{}
+	table := ReadModifierPacks(script.Parse(`
+council_steward = {
+	portrait_modifier = {
+		trigger = { culture = { has_clothing_gfx = mena_clothing_gfx } }
+		animations_props = steward_fp2_prop
+		animations = council_steward_decal
+	}
+	portrait_modifier = { }
+	portrait_modifier = {
+		animations_props = steward_prop
+		animations = council_steward_decal
+	}
+	weight = 3
+}
+`), testFile, collector)
+
+	pack, ok := table.Get("council_steward")
+	if !ok {
+		t.Fatal("council_steward not read")
+	}
+
+	want := [][]ModifierChoice{
+		{{Group: "animations_props", Modifier: "steward_fp2_prop", Triggered: true}, {Group: "animations", Modifier: "council_steward_decal", Triggered: true}},
+		{{Group: "animations_props", Modifier: "steward_prop", Block: 1}, {Group: "animations", Modifier: "council_steward_decal", Block: 1}},
+	}
+
+	blocks := pack.Blocks()
+	if len(blocks) != len(want) {
+		t.Fatalf("blocks = %+v, want %+v", blocks, want)
+	}
+
+	for index := range want {
+		if !slices.Equal(blocks[index], want[index]) {
+			t.Errorf("block %d = %+v, want %+v", index, blocks[index], want[index])
+		}
+	}
+
+	expect(t, collector.Diagnostics, report.SeverityInfo, "unknown field weight")
+}

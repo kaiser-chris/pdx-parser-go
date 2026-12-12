@@ -104,7 +104,8 @@ func TestAssemblyWithoutItsDefine(t *testing.T) {
 
 // The portrait files Crusader Kings 3 writes as no other game does are read
 // by the general packages: nodes by portrait group, borrowed lights, the
-// default of an animation set and whether the barber offers it.
+// default of an animation set and whether the barber offers it, and the packs
+// of portrait modifiers its variants name.
 func TestPortraitFilesOfTheGame(t *testing.T) {
 	set := testGame()
 
@@ -144,6 +145,16 @@ func TestPortraitFilesOfTheGame(t *testing.T) {
 		if animation := idle.For(sex); animation.Default.Head != "idle_entry" || len(animation.Variants) != 1 || animation.Variants[0].Packs[0] != "one_handed_sword" {
 			t.Errorf("idle for a %s = %+v", sex, animation)
 		}
+	}
+
+	packs, diagnostics := genes.LoadModifierPacks(set)
+	for _, diagnostic := range diagnostics {
+		t.Errorf("unexpected diagnostic: %s", diagnostic)
+	}
+
+	sword, _ := packs.Get("one_handed_sword")
+	if blocks := sword.Blocks(); len(blocks) != 2 || !blocks[0][0].Triggered || blocks[1][0].Triggered || blocks[1][0].Modifier != "artisan_sword_western_prop" {
+		t.Errorf("one_handed_sword = %+v", blocks)
 	}
 
 	if thinking, _ := animations.Get("thinking_all"); thinking.Barbershop.Or(true) {
@@ -238,6 +249,8 @@ func TestLoadInstalledPortraits(t *testing.T) {
 	diagnostics = append(diagnostics, more...)
 	animations, more := genes.LoadAnimations(set)
 	diagnostics = append(diagnostics, more...)
+	packs, more := genes.LoadModifierPacks(set)
+	diagnostics = append(diagnostics, more...)
 	_, more = genes.LoadModifiers(set)
 	diagnostics = append(diagnostics, more...)
 	_, more = genes.LoadEthnicities(set)
@@ -275,7 +288,26 @@ func TestLoadInstalledPortraits(t *testing.T) {
 		}
 	}
 
-	t.Logf("%d cameras, %d environments, %d of them borrowing their lights, %d animation sets", cameras.Len(), environments.Len(), borrowing, animations.Len())
+	// Every pack an animation names is there, with blocks of modifiers.
+	named := func(dressing genes.Dressing, where string) {
+		for _, name := range dressing.Packs {
+			if pack, ok := packs.Get(name); !ok || len(pack.Blocks()) == 0 {
+				t.Errorf("%s names the pack %s, which is not there or empty", where, name)
+			}
+		}
+	}
+
+	for key, set := range animations.All() {
+		for _, sex := range genes.Sexes {
+			named(set.For(sex).Dressing, key)
+
+			for _, variant := range set.For(sex).Variants {
+				named(variant.Dressing, key+" "+variant.Name)
+			}
+		}
+	}
+
+	t.Logf("%d cameras, %d environments, %d of them borrowing their lights, %d animation sets, %d packs of portrait modifiers", cameras.Len(), environments.Len(), borrowing, animations.Len(), packs.Len())
 
 	if borrowing == 0 {
 		t.Error("no environment borrows its lights, which the game's do")

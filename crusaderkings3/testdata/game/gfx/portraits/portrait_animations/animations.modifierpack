@@ -1,0 +1,16 @@
+# Modelled on Crusader Kings 3's gfx/portraits/portrait_animations/animations.modifierpack,
+# whose packs end in a block without a trigger, which holds where none of the
+# others do.
+one_handed_sword = {
+	portrait_modifier = { # Equipped
+		trigger = {
+			any_equipped_character_artifact = { artifact_type = sword }
+		}
+		animations_props = artifact_sword_equipped_prop
+	}
+
+	portrait_modifier = {
+		animations_props = artisan_sword_western_prop
+		animations = fat_additive
+	}
+}
