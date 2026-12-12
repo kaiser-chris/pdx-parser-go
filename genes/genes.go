@@ -126,11 +126,46 @@ type Genes struct {
 	// Diagnostics are the problems found in the files. Problems with the
 	// folders themselves are in the set's own Diagnostics.
 	Diagnostics report.Diagnostics
+
+	// StringValueSize is how many bytes each value of a DNA string takes:
+	// 1, as in Victoria 3 and Crusader Kings 3, unless it is 2, as in Europa
+	// Universalis 5. The files do not say, so a game's package or the
+	// application sets it; a string is read in whichever size fits it.
+	StringValueSize int
+
+	// dnaOrder are the genes of the DNA, colour, morph and accessory genes
+	// alike, in the order they were first defined; see stringGenes.
+	dnaOrder []string
 }
 
 // stores collects the genes of each kind as files are read.
 type stores struct {
 	agePresets, colors, morphs, accessories, specialMorphs, specialAccessories *database.Store
+
+	// dnaOrder are the genes of the DNA in the order they are first read,
+	// whatever their kind, and listed those in it.
+	dnaOrder []string
+	listed   map[string]bool
+}
+
+// placed notes a gene read into a store, in the order of the DNA if the
+// store is one of the DNA's.
+func (s *stores) placed(store *database.Store, raw string) {
+	if store != s.colors && store != s.morphs && store != s.accessories {
+		return
+	}
+
+	_, key, _ := database.SplitKey(raw)
+	if s.listed[key] {
+		return
+	}
+
+	if s.listed == nil {
+		s.listed = map[string]bool{}
+	}
+
+	s.listed[key] = true
+	s.dnaOrder = append(s.dnaOrder, key)
 }
 
 func newStores() *stores {
@@ -201,7 +236,7 @@ func (s *stores) add(document *script.Document, file folders.File, collector *re
 			}
 
 			for _, inner := range field.Value.Fields {
-				addGenes(document, inner, special, kinds, file, collector)
+				s.addGenes(document, inner, special, kinds, file, collector)
 			}
 
 			for _, item := range field.Value.Items {
@@ -212,7 +247,7 @@ func (s *stores) add(document *script.Document, file folders.File, collector *re
 			continue
 		}
 
-		addGenes(document, field, kinds, special, file, collector)
+		s.addGenes(document, field, kinds, special, file, collector)
 	}
 }
 
@@ -224,7 +259,7 @@ func (s *stores) add(document *script.Document, file folders.File, collector *re
 // injects into the gene of the key, wherever it is defined, as a DLC of
 // Europa Universalis 5 injects into the clothes from accessory_genes, which
 // the game defines among its special genes.
-func addGenes(document *script.Document, field script.Field, kinds, others map[string]*database.Store, file folders.File, collector *report.Collector) {
+func (s *stores) addGenes(document *script.Document, field script.Field, kinds, others map[string]*database.Store, file folders.File, collector *report.Collector) {
 	store, ok := kinds[field.Key]
 	if !ok {
 		collector.Addf(report.SeverityInfo, file.Source, file.Path, field.Line, field.Column, "",
@@ -239,7 +274,9 @@ func addGenes(document *script.Document, field script.Field, kinds, others map[s
 
 	for _, gene := range field.Value.Fields {
 		comment, _ := document.Comment(gene.Line)
-		storeOf(store, others[field.Key], gene.Key).Add(gene, comment, file, collector)
+		target := storeOf(store, others[field.Key], gene.Key)
+		target.Add(gene, comment, file, collector)
+		s.placed(target, gene.Key)
 	}
 
 	for _, item := range field.Value.Items {
@@ -283,6 +320,8 @@ func (s *stores) decode(collector *report.Collector) *Genes {
 			return decodeAccessoryGene(r)
 		}),
 	}
+
+	genes.dnaOrder = s.dnaOrder
 
 	link(genes, collector)
 

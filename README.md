@@ -182,14 +182,16 @@ again, _ := loaded.ReadString(text)
 persistent := genes.WritePersistentDNA("dna_abraham_lincoln", again, "\n")
 ```
 
-A DNA string, such as `z78g+0cGKAYrmni4AAAAfACI...`, is base64 of four bytes
-for each gene: the dominant allele's two values and then the recessive
-allele's, a colour gene's two places in its palette or a morph or accessory
-gene's template index and strength. The string names no gene. The genes come
-in the order the game defines them: colour genes, then morph genes, then
-accessory genes. A string can therefore only be read with the genes it was
-written with. Once a gene is added, every string written before it is read
-wrong from that gene on.
+A DNA string, such as `z78g+0cGKAYrmni4AAAAfACI...`, is base64 of four values
+for each gene: the dominant allele's two and then the recessive allele's, a
+colour gene's two places in its palette or a morph or accessory gene's
+template index and strength. Victoria 3 and Crusader Kings 3 write each value
+in a byte, Europa Universalis 5 in two (`Genes.StringValueSize`). The string
+names no gene. The genes come in the order the game first reads them from the
+files of `common/genes`, whatever their kind, which is mostly the order of the
+files: a mod's files fall in among the game's by name. A string can therefore
+only be read with the genes it was written with. Once a gene is added, every
+string written before it is read wrong from that gene on.
 
 What Crusader Kings 3 and Europa Universalis 5 write that Victoria 3 does not
 is read by `genes` too, since each is a form of the engine's format rather than

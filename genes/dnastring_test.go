@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,72 @@ func TestDNAString(t *testing.T) {
 
 	if again, diagnostics := genes.ReadString(broken); !slices.Equal(again.Genes, stringTestDNA.Genes) || len(diagnostics) != 0 {
 		t.Errorf("read without padding over two lines: %+v, %v", again.Genes, diagnostics)
+	}
+}
+
+// A DNA string has the genes in the order they are first defined in the
+// files, whatever their kind: a mod's file of accessory genes whose name
+// comes before its file of morph genes puts them first, as A Game of Thrones'
+// dragon_accessory_genes.txt does, and a gene a later file changes stays
+// where it was first defined.
+func TestDNAStringInTheOrderOfTheFiles(t *testing.T) {
+	game, mod := t.TempDir(), t.TempDir()
+
+	for _, file := range []struct{ root, name, text string }{
+		{game, "00_genes_color.txt", "color_genes = { hair_color = { color = hair } }"},
+		{game, "01_genes_morph.txt", "morph_genes = { gene_nose = { small = { index = 0 } } }"},
+		{game, "02_genes_accessories.txt", "accessory_genes = { eyelashes = { thin = { index = 0 } } }"},
+		{mod, "dragon_accessory_genes.txt", "accessory_genes = { gene_dragon = { human = { index = 0 } } }"},
+		{mod, "dragon_morph_genes.txt", "morph_genes = { gene_wings = { none = { index = 0 } } }"},
+		{mod, "zz_changes.txt", "morph_genes = { REPLACE:gene_nose = { small = { index = 0 } } }"},
+	} {
+		path := filepath.Join(file.root, filepath.FromSlash(Folder.Path), file.name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte(file.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	genes := Load(folders.Open([]folders.Source{{Name: "game", Path: game}, {Name: "mod", Path: mod}}))
+
+	var order []string
+	for _, gene := range genes.stringGenes() {
+		order = append(order, gene.name)
+	}
+
+	if want := []string{"hair_color", "gene_nose", "eyelashes", "gene_dragon", "gene_wings"}; !slices.Equal(order, want) {
+		t.Errorf("order %v, want %v", order, want)
+	}
+}
+
+// A DNA string of two bytes a value, as Europa Universalis 5 writes one, is
+// written so when the genes say, the low byte first, and read so whatever
+// they say, as one of a byte a value is.
+func TestDNAStringOfTwoBytesAValue(t *testing.T) {
+	genes, _ := read(t, stringTestGenes)
+
+	wide := make([]byte, 0, 2*len(stringTestBytes))
+	for _, value := range stringTestBytes {
+		wide = append(wide, value, 0)
+	}
+
+	genes.StringValueSize = 2
+
+	written, diagnostics := genes.WriteString(stringTestDNA)
+	if want := base64.StdEncoding.EncodeToString(wide); written != want || len(diagnostics) != 0 {
+		t.Errorf("written %s, %v; want %s", written, diagnostics, want)
+	}
+
+	for size, text := range map[int]string{1: written, 2: base64.StdEncoding.EncodeToString(stringTestBytes)} {
+		genes.StringValueSize = size
+
+		read, diagnostics := genes.ReadString(text)
+		if !slices.Equal(read.Genes, stringTestDNA.Genes) || len(diagnostics) != 0 {
+			t.Errorf("read with values of %d bytes: %+v, %v", size, read.Genes, diagnostics)
+		}
 	}
 }
 
@@ -232,7 +299,7 @@ func TestInstalledDNAStrings(t *testing.T) {
 			}
 
 			data, err := decodeBase64(comment)
-			if err != nil || len(data) < bytesPerGene*genes.ColorGenes.Len() {
+			if err != nil || len(data) < valuesPerGene*genes.ColorGenes.Len() {
 				continue
 			}
 

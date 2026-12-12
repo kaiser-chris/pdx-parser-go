@@ -13,26 +13,43 @@ import (
 //
 //	z78g+0cGKAYrmni4AAAAfACIAKEAWgB3AH8AdQCAAIAAiwCLAIgAdgBnAHsAegBbAGkAjAC...
 //
-// It is base64 of four bytes for each gene, a byte for each of the four
-// values a gene has in a portrait_info: for a colour gene the two places in
-// its palette of the dominant allele and then those of the recessive one, and
-// for a morph or accessory gene the index of the template and the strength
-// of the dominant allele and then those of the recessive one. The index is
-// the one the template gives itself, not its place in the gene.
+// It is base64 of four values for each gene, the four a gene has in a
+// portrait_info, each in a byte in Victoria 3 and Crusader Kings 3 and in two
+// in Europa Universalis 5, the low byte first; see Genes.StringValueSize.
+// For a colour gene they are the two places in its palette of the dominant
+// allele and then those of the recessive one, and for a morph or accessory
+// gene the index of the template and the strength of the dominant allele and
+// then those of the recessive one. The index is the one the template gives
+// itself, not its place in the gene.
 //
-// The string names no gene. The genes follow each other in the order the
-// game defines them: the colour genes, then the morph genes, then the
-// accessory genes, each in the order they are read from the files of
-// common/genes, and the special genes are not part of it. A string is
-// therefore only read right with the genes it was written with: a gene added
-// to the game since moves every gene after it, and a string written before
-// reads as nonsense from there on, which nothing in the string can tell.
+// The string names no gene. The genes follow each other in the order they
+// are first read from the files of common/genes, whatever their kind, and
+// the special genes are not part of it. Most files hold genes of one kind,
+// so the order is that of the files: Europa Universalis 5's expressions, in
+// a file of special genes whose special_genes block is commented out, come
+// after all its accessory genes, and A Game of Thrones' dragon accessory
+// genes come before its dragon morph genes. Taking every morph gene before
+// every accessory gene put the eyes, the eyelashes and the hair in the
+// places of other genes. A string is therefore only read right with the
+// genes it was written with: a gene added to the game since moves every gene
+// after it, and a string written before reads as nonsense from there on,
+// which nothing in the string can tell.
 
 // subjectDNAString names a DNA string in diagnostics.
 const subjectDNAString = "DNA string"
 
-// bytesPerGene is how many bytes a gene takes in a DNA string.
-const bytesPerGene = 4
+// valuesPerGene is how many values a gene takes in a DNA string.
+const valuesPerGene = 4
+
+// valueSize is how many bytes each value of a DNA string takes: one, unless
+// the genes say two.
+func (g *Genes) valueSize() int {
+	if g.StringValueSize == 2 {
+		return 2
+	}
+
+	return 1
+}
 
 // stringGene is a gene in its place in a DNA string, with the templates of a
 // morph or accessory gene by the index they go by in it.
@@ -47,30 +64,68 @@ type stringGene struct {
 	first string
 }
 
-// stringGenes returns the genes in the order a DNA string has them.
+// stringGenes returns the genes in the order a DNA string has them. Genes
+// that were not read from files, which have no order of their own, follow
+// in the order of their kinds.
 func (g *Genes) stringGenes() []stringGene {
 	order := make([]stringGene, 0, g.ColorGenes.Len()+g.MorphGenes.Len()+g.AccessoryGenes.Len())
+	listed := map[string]bool{}
+
+	colour := func(name string) {
+		order = append(order, stringGene{name: name, colour: true})
+		listed[name] = true
+	}
+
+	morph := func(name string, gene *MorphGene) {
+		entry := newStringGene(name)
+		for _, template := range gene.Templates {
+			entry.add(template.Name, template.Index)
+		}
+
+		order = append(order, entry)
+		listed[name] = true
+	}
+
+	accessory := func(name string, gene *AccessoryGene) {
+		entry := newStringGene(name)
+		for _, template := range gene.Templates {
+			entry.add(template.Name, template.Index)
+		}
+
+		order = append(order, entry)
+		listed[name] = true
+	}
+
+	for _, name := range g.dnaOrder {
+		if listed[name] {
+			continue
+		}
+
+		if g.ColorGenes.Has(name) {
+			colour(name)
+		} else if gene, ok := g.MorphGenes.Get(name); ok {
+			morph(name, gene)
+		} else if gene, ok := g.AccessoryGenes.Get(name); ok {
+			accessory(name, gene)
+		}
+	}
 
 	for name := range g.ColorGenes.All() {
-		order = append(order, stringGene{name: name, colour: true})
+		if !listed[name] {
+			colour(name)
+		}
 	}
 
 	for name, gene := range g.MorphGenes.All() {
-		entry := newStringGene(name)
-		for _, template := range gene.Templates {
-			entry.add(template.Name, template.Index)
+		if !listed[name] {
+			morph(name, gene)
 		}
-
-		order = append(order, entry)
 	}
 
 	for name, gene := range g.AccessoryGenes.All() {
-		entry := newStringGene(name)
-		for _, template := range gene.Templates {
-			entry.add(template.Name, template.Index)
+		if !listed[name] {
+			accessory(name, gene)
 		}
-
-		order = append(order, entry)
 	}
 
 	return order
@@ -118,11 +173,25 @@ func (g *Genes) ReadString(text string) (*DNA, report.Diagnostics) {
 		return dna, collector.Diagnostics
 	}
 
+	order := g.stringGenes()
+
+	// A string is read in the size of value whose genes it holds as many
+	// of as there are, whichever the genes say, so that one of either game
+	// reads right.
+	size := g.valueSize()
+
+	for _, other := range []int{1, 2} {
+		if len(data) == len(order)*valuesPerGene*other && len(data) != len(order)*valuesPerGene*size {
+			size = other
+		}
+	}
+
+	bytesPerGene := valuesPerGene * size
+
 	if len(data)%bytesPerGene != 0 {
 		problem(report.SeverityWarning, "it is %d bytes long, which is not a whole number of genes of %d bytes; the last %d left out", len(data), bytesPerGene, len(data)%bytesPerGene)
 	}
 
-	order := g.stringGenes()
 	count := len(data) / bytesPerGene
 
 	if count != len(order) {
@@ -131,16 +200,25 @@ func (g *Genes) ReadString(text string) (*DNA, report.Diagnostics) {
 
 	for index := range min(count, len(order)) {
 		gene := order[index]
-		values := data[index*bytesPerGene : (index+1)*bytesPerGene]
+
+		var values [valuesPerGene]int
+
+		for position := range values {
+			at := index*bytesPerGene + position*size
+			for byteIndex := range size {
+				values[position] |= int(data[at+byteIndex]) << (8 * byteIndex)
+			}
+		}
+
 		value := GeneValue{Gene: gene.name}
 
 		if gene.colour {
 			value.Colour = true
-			value.Dominant = Allele{Value: int(values[0]), Second: int(values[1])}
-			value.Recessive = Allele{Value: int(values[2]), Second: int(values[3])}
+			value.Dominant = Allele{Value: values[0], Second: values[1]}
+			value.Recessive = Allele{Value: values[2], Second: values[3]}
 		} else {
-			value.Dominant = Allele{Template: gene.template(int(values[0]), problem), Value: int(values[1])}
-			value.Recessive = Allele{Template: gene.template(int(values[2]), problem), Value: int(values[3])}
+			value.Dominant = Allele{Template: gene.template(values[0], problem), Value: values[1]}
+			value.Recessive = Allele{Template: gene.template(values[2], problem), Value: values[3]}
 		}
 
 		dna.Genes = append(dna.Genes, value)
@@ -190,7 +268,19 @@ func (g *Genes) WriteString(dna *DNA) (string, report.Diagnostics) {
 	}
 
 	order := g.stringGenes()
-	data := make([]byte, 0, len(order)*bytesPerGene)
+	size := g.valueSize()
+	data := make([]byte, 0, len(order)*valuesPerGene*size)
+
+	// write adds the four values of a gene, each in its size, the low byte
+	// first.
+	write := func(values ...int) {
+		for _, value := range values {
+			value = min(max(value, 0), 1<<(8*size)-1)
+			for byteIndex := range size {
+				data = append(data, byte(value>>(8*byteIndex)))
+			}
+		}
+	}
 
 	given := map[string]*GeneValue{}
 
@@ -206,7 +296,7 @@ func (g *Genes) WriteString(dna *DNA) (string, report.Diagnostics) {
 		value, ok := given[gene.name]
 		if !ok {
 			missing = append(missing, gene.name)
-			data = append(data, 0, 0, 0, 0)
+			write(0, 0, 0, 0)
 
 			continue
 		}
@@ -214,14 +304,13 @@ func (g *Genes) WriteString(dna *DNA) (string, report.Diagnostics) {
 		delete(given, gene.name)
 
 		if gene.colour {
-			data = append(data, clampByte(value.Dominant.Value), clampByte(value.Dominant.Second), clampByte(value.Recessive.Value), clampByte(value.Recessive.Second))
+			write(value.Dominant.Value, value.Dominant.Second, value.Recessive.Value, value.Recessive.Second)
 
 			continue
 		}
 
-		data = append(data,
-			gene.index(value.Dominant.Template, problem), clampByte(value.Dominant.Value),
-			gene.index(value.Recessive.Template, problem), clampByte(value.Recessive.Value))
+		write(gene.index(value.Dominant.Template, size, problem), value.Dominant.Value,
+			gene.index(value.Recessive.Template, size, problem), value.Recessive.Value)
 	}
 
 	if len(missing) > 0 {
@@ -249,7 +338,7 @@ func (g *Genes) WriteString(dna *DNA) (string, report.Diagnostics) {
 // index returns the index of a template, or that of the gene's first
 // template for one it does not have. A gene of no templates at all writes the
 // empty template it is given as 0.
-func (s *stringGene) index(template string, problem func(report.Severity, string, ...any)) byte {
+func (s *stringGene) index(template string, size int, problem func(report.Severity, string, ...any)) int {
 	if len(s.indices) == 0 && template == "" {
 		return 0
 	}
@@ -261,18 +350,15 @@ func (s *stringGene) index(template string, problem func(report.Severity, string
 		index = s.indices[s.first]
 	}
 
-	// The games number templates past what a byte holds, as Crusader Kings 3
-	// does since it took the limit of an accessory gene's index from 255 to
-	// that of a 32-bit integer, but a DNA string writes each in a byte.
-	if index > maxAllele {
-		problem(report.SeverityWarning, "gene %s: template %q has index %d, more than the %d a DNA string holds; written as %d", s.name, template, index, maxAllele, maxAllele)
+	// The games number templates past what a value holds, as Crusader Kings
+	// 3 does since it took the limit of an accessory gene's index from 255
+	// to that of a 32-bit integer, but a DNA string writes each in a byte,
+	// or two in Europa Universalis 5.
+	if largest := 1<<(8*size) - 1; index > largest {
+		problem(report.SeverityWarning, "gene %s: template %q has index %d, more than the %d a DNA string holds; written as %d", s.name, template, index, largest, largest)
+
+		return largest
 	}
 
-	return clampByte(index)
-}
-
-// clampByte holds a value to what a byte of a DNA string holds. The values of
-// a DNA are from 0 to 255 when it is read, so only one made by hand is held.
-func clampByte(value int) byte {
-	return byte(min(max(value, 0), maxAllele))
+	return max(index, 0)
 }
