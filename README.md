@@ -35,7 +35,7 @@ none of the general packages depend on any particular game.
 | [`coatofarms`](coatofarms) | The coats of arms of the games that write them as a pattern and a stack of emblems, in `common/coat_of_arms/coat_of_arms`: what they all have in common, with the named colours of `common/named_colors` and the pictures of `gfx/coat_of_arms`. Generic over the placement of a layer, which is where a game adds fields of its own. | `script`, `folders`, `database`, `report` | Follows the engine. |
 | [`victoria3`](victoria3) | The economy of Victoria 3: goods, buildings, production methods, pops, companies, technologies and eras. Also its coats of arms, and how `gfx/portraits/portraitsettings.txt` puts its portraits together. | all of the above | **Follows the game.** Written against 1.13. |
 | [`europauniversalis5`](europauniversalis5) | The coats of arms of Europa Universalis 5, and how `gfx/portraits/portraitsettings.txt` puts its portraits together. | `coatofarms`, `portrait` and below | **Follows the game.** |
-| [`crusaderkings3`](crusaderkings3) | The coats of arms of Crusader Kings 3, with the depth of each placement and the aliases among them, and its portrait types in `common/portrait_types`, the default of which, named by a define, puts its portraits together. | `coatofarms`, `portrait` and below | **Follows the game.** |
+| [`crusaderkings3`](crusaderkings3) | The coats of arms of Crusader Kings 3, with the depth of each placement and the aliases among them, the lists and emblem categories of its coat of arms designer in `gfx/coat_of_arms`, and its portrait types in `common/portrait_types`, the default of which, named by a define, puts its portraits together. | `coatofarms`, `portrait` and below | **Follows the game.** |
 
 The game packages, `victoria3`, `europauniversalis5` and `crusaderkings3`, are
 the ones expected to date. When a game adds or renames fields they keep
@@ -125,6 +125,13 @@ grow fields of its own: `europauniversalis5.LoadCoatsOfArms` reads the same
 fields as Victoria 3, and `crusaderkings3.LoadCoatsOfArms` adds the depth of a
 placement and resolves the coats of arms written as another one's key
 (`d_agder = c_agder`) into copies of it, with `AliasOf` saying which.
+
+Crusader Kings 3 also lists, beside the pictures in `gfx/coat_of_arms`, what its
+coat of arms designer offers. `crusaderkings3.LoadDesigner` reads them: the
+patterns, with how many colours each takes and whether it is listed, and the
+colored emblems, which add the category the designer lists each under.
+`EmblemCategories` collects the categories the listed emblems name, so a mod's
+own show up with the game's.
 
 ### Localization
 
