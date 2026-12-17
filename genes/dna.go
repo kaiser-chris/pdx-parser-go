@@ -87,6 +87,22 @@ func (d *DNA) Gene(name string) (*GeneValue, bool) {
 	return nil, false
 }
 
+// Dominant returns the allele a DNA shows of a gene by name, the one a
+// portrait is drawn with. It reports false where the DNA does not give the
+// gene, and for no DNA at all.
+func (d *DNA) Dominant(name string) (Allele, bool) {
+	if d == nil {
+		return Allele{}, false
+	}
+
+	value, ok := d.Gene(name)
+	if !ok {
+		return Allele{}, false
+	}
+
+	return value.Dominant, true
+}
+
 // GeneValue is the value a DNA gives one gene.
 type GeneValue struct {
 	// Gene is the name of the gene.

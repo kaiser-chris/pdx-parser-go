@@ -1293,3 +1293,41 @@ func TestInjectIntoTheOtherSection(t *testing.T) {
 		t.Error("a gene the special genes do not define was not made among the others")
 	}
 }
+
+// A DNA shows the dominant allele of a gene it gives, and nothing of a gene
+// it does not give; no DNA at all gives nothing.
+func TestDominant(t *testing.T) {
+	dna := &DNA{Genes: []GeneValue{{
+		Gene:      "gene_chin_width",
+		Dominant:  Allele{Template: "chin_width", Value: 200},
+		Recessive: Allele{Template: "chin_width", Value: 10},
+	}}}
+
+	if allele, ok := dna.Dominant("gene_chin_width"); !ok || allele.Value != 200 {
+		t.Errorf("dominant = %+v, %v; want the value 200", allele, ok)
+	}
+
+	if _, ok := dna.Dominant("gene_nose_width"); ok {
+		t.Error("a gene the DNA does not give has a dominant allele")
+	}
+
+	var none *DNA
+	if _, ok := none.Dominant("gene_chin_width"); ok {
+		t.Error("no DNA has a dominant allele")
+	}
+}
+
+// The templates of an accessory gene are ordered by their index, the gene's
+// own left as written.
+func TestTemplatesByIndex(t *testing.T) {
+	gene := &AccessoryGene{Templates: []AccessoryTemplate{{Name: "c", Index: 2}, {Name: "a", Index: 0}, {Name: "b", Index: 1}}}
+
+	var names []string
+	for _, template := range gene.TemplatesByIndex() {
+		names = append(names, template.Name)
+	}
+
+	if !slices.Equal(names, []string{"a", "b", "c"}) || gene.Templates[0].Name != "c" {
+		t.Errorf("ordered %v, the gene's own begin with %s; want a, b, c and the gene's untouched", names, gene.Templates[0].Name)
+	}
+}

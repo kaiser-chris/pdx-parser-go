@@ -137,6 +137,34 @@ func LoadAssembly(set *folders.Set) (PortraitType, report.Diagnostics) {
 	return *only, collector.Diagnostics
 }
 
+// DefaultGroup is the portrait type the game itself draws its characters as,
+// which its define DEFAULT_PORTRAIT_GROUP names.
+const DefaultGroup = "human"
+
+// DefaultAssembly is how Crusader Kings 3 itself puts a portrait of its
+// DefaultGroup together, for folders whose portrait types are missing or do
+// not say: heads that are entities of their own, a boy and a girl with bodies
+// of their own, the head attached at the chest and the collarbones, and the
+// palettes every game ships. Each call returns a new one, which the caller
+// may change.
+func DefaultAssembly() portrait.Assembly {
+	return portrait.Assembly{
+		Entities: map[string]portrait.Entities{
+			"male":   {Head: "head_basic_entity_male", Torso: "male_body_entity"},
+			"female": {Head: "head_basic_entity_female", Torso: "female_body_entity"},
+			"boy":    {Head: "head_basic_entity_male", Torso: "boy_body_entity"},
+			"girl":   {Head: "head_basic_entity_female", Torso: "girl_body_entity"},
+		},
+		Attachments: []portrait.Attachment{{What: "head", Where: "torso", Joints: []portrait.JointAttachment{
+			{Parent: "bn_sp_thoracic", Child: "head_root"},
+			{Parent: "bn_l_clavicle", Child: "bn_h_l_clavicle"},
+			{Parent: "bn_r_clavicle", Child: "bn_h_r_clavicle"},
+		}}},
+		Colors:     portrait.DefaultColors,
+		Properties: portrait.DefaultProperties,
+	}
+}
+
 // decodePortraitType reads one portrait type: every block of it that is not
 // one of the assembly's own keys is a group.
 func decodePortraitType(r *database.Reader, _ *database.Definition) *PortraitType {

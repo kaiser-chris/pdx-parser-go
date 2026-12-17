@@ -53,6 +53,13 @@ func (g *AccessoryGene) Template(name string) (*AccessoryTemplate, bool) {
 	return nil, false
 }
 
+// TemplatesByIndex returns a copy of the templates of the gene in the order
+// of their index, which is the order the values of a DNA string count them
+// in, and the first of which the game draws for a gene a DNA does not give.
+func (g *AccessoryGene) TemplatesByIndex() []AccessoryTemplate {
+	return byIndex(g.Templates)
+}
+
 // AccessoryTemplate is one of the choices of an accessory gene.
 type AccessoryTemplate struct {
 	Name string

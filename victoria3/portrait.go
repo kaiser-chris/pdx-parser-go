@@ -35,3 +35,27 @@ func LoadAssembly(set *folders.Set) (portrait.Assembly, report.Diagnostics) {
 func ReadAssembly(document *script.Document, file folders.File, collector *report.Collector) portrait.Assembly {
 	return portrait.ReadPortraitSettings(document, file, collector, AssemblyGroups)
 }
+
+// DefaultAssembly is how Victoria 3 itself puts a portrait together, for
+// folders whose portraitsettings.txt is missing or does not say: a man and a
+// boy drawn with the male head and body, a woman and a girl with the female
+// ones, the head attached at the chest and the collarbones, and the palettes
+// every game ships. Each call returns a new one, which the caller may change.
+func DefaultAssembly() portrait.Assembly {
+	return portrait.Assembly{
+		Entities: map[string]portrait.Entities{
+			"male":   {Head: "male_head_entity", Torso: "male_body_entity"},
+			"female": {Head: "female_head_entity", Torso: "female_body_entity"},
+			"boy":    {Head: "male_head_entity", Torso: "male_body_entity"},
+			"girl":   {Head: "female_head_entity", Torso: "female_body_entity"},
+		},
+		Attachments: []portrait.Attachment{{What: "head", Where: "torso", Joints: []portrait.JointAttachment{
+			{Parent: "bn_sp_thoracic", Child: "head_root"},
+			{Parent: "bn_l_clavicle", Child: "bn_h_l_clavicle"},
+			{Parent: "bn_r_clavicle", Child: "bn_h_r_clavicle"},
+		}}},
+		Root:       "torso",
+		Colors:     portrait.DefaultColors,
+		Properties: portrait.DefaultProperties,
+	}
+}
