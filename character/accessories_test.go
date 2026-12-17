@@ -50,3 +50,11 @@ func TestFixedPart(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryHeadHas(t *testing.T) {
+	for gene, want := range map[string]bool{"eye_accessory": true, "teeth_accessory": true, "mouth_inside": true, "hairstyles": false, "beards": false} {
+		if got := EveryHeadHas(gene); got != want {
+			t.Errorf("EveryHeadHas(%s) = %v, want %v", gene, got, want)
+		}
+	}
+}

@@ -17,12 +17,19 @@ import (
 // light eyes.
 var headParts = []string{"eye_accessory", "eye_lashes_accessory", "eyelashes_accessory", "teeth_accessory", "eyes", "mouth_inside"}
 
+// EveryHeadHas reports whether an accessory gene, by its key, is a part of the
+// head every character has, such as the eyes and the teeth, which nobody
+// making a character picks.
+func EveryHeadHas(gene string) bool {
+	return slices.Contains(headParts, gene)
+}
+
 // FixedPart reports whether an accessory gene is a part of the head whose
 // templates all draw the same, for every sex, so that there is nothing to
 // choose. A mod that adds eyes of its own beside the game's makes them a
 // choice.
 func FixedPart(gene *genes.AccessoryGene) bool {
-	if !slices.Contains(headParts, gene.Key) {
+	if !EveryHeadHas(gene.Key) {
 		return false
 	}
 
